@@ -2,6 +2,7 @@
 // Needs ffmpeg and Playwright with Chromium. Run "npm run build" first.
 import { preview } from 'vite';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 if (!existsSync('e2e/out/play.mp4')) await import('./fixture.mjs');
@@ -79,6 +80,23 @@ try {
 
   await page.click('.side >> text=Replay'); await page.waitForSelector('.replay3d canvas'); await page.click('.ctrl >> text=Catch'); await page.waitForTimeout(500);
   await page.screenshot({ path: `${OUT}replay.png` }); ok('plays back in 3D', true);
+  const at = () => page.locator('.tl input').inputValue().then(Number);
+  await page.click('.ctrl >> text=Snap'); const t0 = await at(); await page.click('.replay .play'); await page.waitForTimeout(900); await page.click('.replay .play'); const t1 = await at(); await page.waitForTimeout(250);
+  ok('replay plays and pauses', t1 > t0 + 0.4 && Math.abs((await at()) - t1) < 0.02, `${t0.toFixed(1)}s to ${t1.toFixed(1)}s`);
+  await page.locator('h1').click(); await page.keyboard.press('ArrowRight'); ok('arrow keys step the replay', Math.abs((await at()) - t1 - 0.1) < 0.02);
+  const cams = ['Move around', 'Sideline', 'Overhead', 'Behind QB', 'Defence', 'Follow', "Player's eyes"];
+  for (const [i, c] of cams.entries()) { await page.keyboard.press(String(i + 1)); await page.waitForSelector(`.cams [aria-pressed=true]:text-is("${c}")`); await page.waitForTimeout(120); }
+  ok('all seven cameras work', true); await page.keyboard.press('2'); await page.waitForTimeout(1000);
+  await page.click('.cams >> text=2D'); await page.waitForSelector('svg.replay2d'); await page.click('.cams >> text=Behind QB'); await page.waitForSelector('.replay3d canvas'); await page.waitForTimeout(300); ok('switches to 2D and back', true);
+  await page.click('.ctrl >> text=Snap'); await page.waitForTimeout(300);
+  if (await page.locator('.plist [aria-current=true]').count()) await page.click('.plist [aria-current=true]');
+  const box = await page.locator('.replay3d canvas').boundingBox(); let hit = false;
+  for (let y = 0.45; y < 0.95 && !hit; y += 0.06) { await page.mouse.click(box.x + box.width / 2, box.y + box.height * y); await page.waitForTimeout(60); hit = (await page.locator('.plist [aria-current=true]').count()) > 0; }
+  ok('tapping a player in 3D selects them', hit);
+  await page.selectOption('select[aria-label="Speed"]', '1');
+  const [mov] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), page.click('text=Save clip')]); const clip = `${OUT}clip.${mov.suggestedFilename().split('.').pop()}`; await mov.saveAs(clip);
+  const info = execFileSync('ffprobe', ['-v', 'error', '-count_packets', '-show_entries', 'stream=codec_name,width,height,nb_read_packets', '-of', 'csv=p=0', clip]).toString().trim().split(',');
+  ok('saves the replay as a video', Number(info[1]) > 600 && Number(info[3]) > 20, `${mov.suggestedFilename()}: ${info.join(' ')}`);
   const gain = Number(await page.locator('.stat b').first().innerText()); ok('works out yards gained from the clicks', Math.abs(gain - truth.gain) <= 1, `${gain} measured, ${truth.gain} true`);
 
   await page.click('.side >> text=Players'); await page.click('a:has-text("Player 11")'); await page.waitForSelector('text=top speed');
