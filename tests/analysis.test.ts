@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { allInfos, forClaude, fromBackup, playsCsv, playersCsv, toBackup } from '../src/core/export';
-import { playInfo, playerStats, success, teamStats, tendencies, invalidate } from '../src/core/analyze';
+import { betterOption, playInfo, playerStats, success, teamStats, tendencies, invalidate } from '../src/core/analyze';
 import { playerFocus, practicePlan, strengths, teamFocus } from '../src/core/coach';
 import { demoGames, demoProject } from '../src/demo/demo';
 import { YPS_TO_MPH } from '../src/core/motion';
@@ -58,4 +58,16 @@ describe('analysis on the demo season', () => {
     const t = forClaude(proj, infos, 'What next?'); for (const p of proj.players.filter((q) => q.side === 'us')) expect(t).not.toContain(p.name);
     expect(forClaude(proj, infos, 'What next?', undefined, false)).toContain('Sam Rivera');
   });
+});
+
+it('room is left out when too few defenders were followed', () => {
+  const proj = demoProject(), play = proj.plays.find((p) => playInfo(proj, p).open?.length)!;
+  const other = play.offense === 'us' ? 'them' : 'us';
+  let kept = 0;
+  play.tracks = play.tracks.filter((t) => t.side !== other || kept++ < 1);
+  invalidate();
+  const info = playInfo(proj, play);
+  expect(info.open).toEqual([]);
+  expect(info.fewDefenders?.defenders).toBe(1);
+  expect(betterOption(info)).toBeNull();
 });

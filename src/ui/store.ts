@@ -14,7 +14,7 @@ export const getSaveState = () => saveState;
 
 export function useStore(): Project {
   const [, set] = useState(0);
-  useEffect(() => { const l = () => set((n) => n + 1); listeners.add(l); return () => { listeners.delete(l); }; }, []);
+  useEffect(() => { const l = () => set((n) => n + 1); listeners.add(l); l(); return () => { listeners.delete(l); }; }, []);
   return project;
 }
 
@@ -90,6 +90,6 @@ export const href = (page: Page, q: Record<string, string | undefined> = {}) => 
 export const go = (page: Page, q: Record<string, string | undefined> = {}) => { location.hash = href(page, q); };
 export function useRoute() {
   const [r, set] = useState(readRoute);
-  useEffect(() => { const l = () => set(readRoute()); addEventListener('hashchange', l); return () => removeEventListener('hashchange', l); }, []);
+  useEffect(() => { const l = () => set(readRoute()); addEventListener('hashchange', l); l(); return () => removeEventListener('hashchange', l); }, []);
   return r;
 }

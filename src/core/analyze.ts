@@ -17,6 +17,8 @@ export type PlayInfo = {
   throwAt?: { depth: number; right: number };
   yac?: number; gain?: number; success?: boolean; spacing?: number; deepDefenders?: number;
   open?: { id: string; sep: number; depth: number }[];
+  /** Room is left out because fewer defenders than receivers were followed, so players would look more open than they were. */
+  fewDefenders?: { defenders: number; receivers: number };
 };
 
 const med = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
@@ -64,11 +66,13 @@ function build(proj: Project, play: Play): PlayInfo {
 
   const named = paths.filter((p) => p.track.side);
   const def = named.filter((p) => p.track.side !== play.offense);
+  const receivers = named.filter((p) => p.track.side === play.offense && (p.track.playerId ?? p.track.id) !== play.passerId);
+  const seenAt = (l: typeof named, t: number) => l.map((q) => at(q.path, t)).filter((q): q is Sample => !!q);
   const sepAt = (path: Sample[], t?: number) => {
     const me = t === undefined ? null : at(path, t);
     if (!me) return undefined;
-    const d = def.map((q) => at(q.path, t!)).filter((q): q is Sample => !!q).map((q) => Math.hypot(q.x - me.x, q.y - me.y));
-    return d.length ? Math.min(...d) : undefined;
+    const d = seenAt(def, t!);
+    return d.length && d.length >= seenAt(receivers, t!).length ? Math.min(...d.map((q) => Math.hypot(q.x - me.x, q.y - me.y))) : undefined;
   };
   const isRun = play.result === 'run';
   info.players = named.map(({ track, path }) => {
@@ -111,7 +115,8 @@ function build(proj: Project, play: Play): PlayInfo {
   if (m.throw !== undefined && !isRun) {
     const rec = info.players.filter((p) => p.side === play.offense && p.sepThrow !== undefined);
     info.open = rec.map((p) => ({ id: p.id, sep: p.sepThrow!, depth: rel(at(p.path, m.throw!)!).depth })).sort((a, b) => b.sep - a.sep);
-    const spots = rec.map((p) => at(p.path, m.throw!)!);
+    const spots = seenAt(receivers, m.throw), defenders = seenAt(def, m.throw).length;
+    if (spots.length && defenders < spots.length) info.fewDefenders = { defenders, receivers: spots.length };
     const gaps = spots.map((a) => Math.min(...spots.filter((b) => b !== a).map((b) => Math.hypot(a.x - b.x, a.y - b.y))));
     if (spots.length >= 3) info.spacing = mean(gaps);
   }
