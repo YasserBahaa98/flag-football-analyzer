@@ -2,6 +2,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { PlayInfo, PlayerInPlay } from '../core/analyze';
 import { ballAt, nearestOpponent, spaceAt, type Ball } from '../core/ball';
+import { calm } from '../core/line';
 import { cycleLength, gait, stepAt, type Step } from '../core/gait';
 import { at, between } from '../core/motion';
 import type { Field, Project, Pt } from '../core/types';
@@ -62,7 +63,7 @@ export class Scene3D {
   private gaps: { line: T.Mesh; mat: T.MeshBasicMaterial }[] = []; private plates = new Map<string, Label>();
   private info!: PlayInfo; private real!: PlayInfo; private version: Version | null = null; private air = new T.Group(); private mine = new T.Group(); private t = 0; private raf = 0; private dirty = true; private gone = false; private W = 1; private H = 1;
   private move: { from: { pos: T.Vector3; q: T.Quaternion; fov: number }; t0: number } | null = null; private freeSet = false; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  mode: CamMode = 'free'; follow?: string; routes: RouteMode = 'offence'; space = false;
+  mode: CamMode = 'free'; follow?: string; routes: RouteMode = 'offence'; space = false; smooth = true;
   private board: Map<string, Placed> | null = null; private drag: { a: Actor; pts: Pt[]; from: Pt; grip: T.Vector3; dist: number; live?: T.Mesh } | null = null;
   private yaw = 0; private pitch = 0; private held = new Set<string>(); private clock = performance.now();
   /** Players can be dragged while the replay is paused. */ canDrag = true;
@@ -147,21 +148,33 @@ export class Scene3D {
       if (gain !== null && Math.abs(gain - goal) > 0.6 && (goal - gain) * dir > 0) { strip(gain, 0xffffff, 0.22, 0.75); this.paint('1st down', gain, half + 1, 1.1, '#fff'); }
     }
     this.actors = info.players.map((p) => {
-      const who = this.proj.players.find((q) => q.id === p.id), number = who?.number || '?', fig = new Figure(KITS[p.side], number), offence = p.side === play.offense;
+      const who = this.proj.players.find((q) => q.id === p.id), number = who?.number || '?', fig = new Figure(KITS[p.side], number);
       const plate = sprite(this.plate(number, p.side)); plate.renderOrder = 10;
       const ring = new T.Mesh(new T.RingGeometry(0.55, 0.72, 40), new T.MeshBasicMaterial({ color: 0xffd21a, transparent: true, opacity: 0.95, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
-      const mat = ribbonMat(ROUTE[p.side]), route = new T.Group(), pts: { v: T.Vector3; t: number }[] = [];
-      for (const s of between(p.path, snap, end)) { const v = this.spot(s, 0.035); if (!pts.length || pts[pts.length - 1].v.distanceTo(v) > 0.22) pts.push({ v, t: s.t }); }
-      if (pts.length > 4) route.add(ribbon(pts, offence ? 0.2 : 0.11, mat));
+      const mat = ribbonMat(ROUTE[p.side]), route = new T.Group();
       this.group.add(fig.root, plate, ring, route);
       return { p, fig, steps: [], plate, ring, route, mat, number, name: who ? `${number === '?' ? '' : `${number} `}${who.name}` : 'Unnamed', key: '' };
     });
     for (const _ of this.actors) { const mat = new T.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }), line = new T.Mesh(new T.PlaneGeometry(1, 0.13).rotateX(-Math.PI / 2), mat); line.visible = false; this.group.add(line); this.gaps.push({ line, mat }); }
-    this.wire(info);
+    this.routesOnGrass(); this.wire(info);
     const xs = info.players.flatMap((q) => between(q.path, snap, end).map((s) => s.x)), mid = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : f.length / 2;
     this.sun.target.position.set(mid, 0, 0); this.sun.position.set(mid - 16, 38, 22); const w = Math.max(24, xs.length ? (Math.max(...xs) - Math.min(...xs)) / 2 + 6 : 24);
     Object.assign(this.sun.shadow.camera, { left: -w, right: w, top: 24, bottom: -24, near: 5, far: 90 }); this.sun.shadow.camera.updateProjectionMatrix();
     this.freeSet = false; this.resize();
+  }
+
+  /** The real play's running lines, smoothed or exactly as tracked. */
+  private routesOnGrass() {
+    const { play } = this.real, snap = play.moments.snap ?? play.start, end = play.moments.pull ?? play.end;
+    for (const a of this.actors) {
+      a.route.children.forEach((o) => (o as T.Mesh).geometry.dispose()); a.route.clear(); const q = this.real.players.find((p) => p.id === a.p.id)!, pts = this.dots(between(q.path, snap, end), 0.035, 0.22);
+      if (pts.length > 4) a.route.add(ribbon(pts, q.side === play.offense ? 0.2 : 0.11, a.mat));
+    }
+  }
+  private dots(l: (Pt & { t: number })[], h: number, gap: number) { const pts: { v: T.Vector3; t: number }[] = []; for (const s of this.smooth ? calm(l) : l) { const v = this.spot(s, h); if (!pts.length || pts[pts.length - 1].v.distanceTo(v) > gap) pts.push({ v, t: s.t }); } return pts; }
+  private pinkLines() {
+    this.empty(this.mine); const v = this.version;
+    for (const [id, fork] of Object.entries(v?.from ?? {})) this.mine.add(this.line(between(v!.info.players.find((p) => p.id === id)!.path, fork, Infinity)));
   }
 
   /** Work out movement and ball flight for one version of the play, keeping the players themselves. */
@@ -186,11 +199,10 @@ export class Scene3D {
 
   /** Show the coach's own version, or the real play again with null. */
   show(v: Version | null) {
-    if (v === this.version) return; this.version = v; this.wire(v?.info ?? this.real); this.empty(this.mine);
-    for (const [id, fork] of Object.entries(v?.from ?? {})) this.mine.add(this.line(between(v!.info.players.find((p) => p.id === id)!.path, fork, Infinity).map((s) => ({ x: s.x, y: s.y, t: s.t }))));
+    if (v === this.version) return; this.version = v; this.wire(v?.info ?? this.real); this.pinkLines();
     this.dirty = true;
   }
-  private line(l: (Pt & { t: number })[]) { const pts: { v: T.Vector3; t: number }[] = []; for (const s of l) { const v = this.spot(s, 0.045); if (!pts.length || pts[pts.length - 1].v.distanceTo(v) > 0.18) pts.push({ v, t: s.t }); } return ribbon(pts, 0.24, ribbonMat(MINE, 0.4, 1), true); }
+  private line(l: (Pt & { t: number })[]) { return ribbon(this.dots(l, 0.045, 0.18), 0.24, ribbonMat(MINE, 0.4, 1), true); }
   /** Players shown where the coach put them, instead of where they are at this moment. */
   setBoard(b: Map<string, Placed> | null) { this.board = b; this.dirty = true; }
 
@@ -216,7 +228,7 @@ export class Scene3D {
   }
 
   setTime(t: number) { this.t = t; this.dirty = true; }
-  set(o: { routes?: RouteMode; space?: boolean }) { Object.assign(this, o); this.dirty = true; }
+  set(o: { routes?: RouteMode; space?: boolean; smooth?: boolean }) { const redraw = o.smooth !== undefined && o.smooth !== this.smooth && !!this.info; Object.assign(this, o); if (redraw) { this.routesOnGrass(); this.pinkLines(); } this.dirty = true; }
 
   setMode(mode: CamMode, follow?: string) {
     if (mode === 'roam' && this.mode !== 'roam') { const d = this.cam.getWorldDirection(V()); this.yaw = Math.atan2(d.x, d.z); if (this.mode === 'above') this.yaw = this.info.play.dir > 0 ? Math.PI / 2 : -Math.PI / 2; this.pitch = clamp(Math.asin(clamp(d.y, -1, 1)), -1.2, 0.6); if (this.mode === 'above') this.cam.position.set(this.cam.position.x - this.info.play.dir * 14, 12, 0), this.pitch = -0.6; this.move = null; }

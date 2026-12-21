@@ -1,5 +1,7 @@
 import { laneOf, type PlayInfo, type Tally } from '../core/analyze';
+import { calm } from '../core/line';
 import { between } from '../core/motion';
+import { smoothLines } from './bits';
 import type { Play, Project } from '../core/types';
 
 const INK = '#12211c', MUTED = '#54655d', US = '#d9480f', THEM = '#2563c9';
@@ -48,7 +50,7 @@ export function Trend({ points, unit, label }: { points: { name: string; v?: num
 export function PlayDiagram({ proj, info, focus, width = 220 }: { proj: Project; info: PlayInfo; focus?: string; width?: number }) {
   if (!info.mapped || info.los === null) return null;
   const w = proj.field.width, p = info.play, snap = p.moments.snap ?? p.start, end = p.moments.pull ?? p.end;
-  const lines = info.players.map((q) => ({ q, pts: between(q.path, snap, end).filter((_, i) => i % 2 === 0).map(info.rel) })).filter((l) => l.pts.length > 1);
+  const lines = info.players.map((q) => ({ q, pts: (smoothLines() ? calm(between(q.path, snap, end)) : between(q.path, snap, end).filter((_, i) => i % 2 === 0)).map(info.rel) })).filter((l) => l.pts.length > 1);
   const top = Math.min(34, Math.max(12, ...lines.flatMap((l) => l.pts.map((s) => s.depth))) + 2), low = -8, X = (r: number) => r + w / 2, Y = (d: number) => top - d;
   return <svg viewBox={`0 0 ${w} ${top - low}`} style={`width:100%;max-width:${width}px;display:block;background:#eef4f0;border-radius:4px`} role="img" aria-label={`Diagram of ${p.call ?? 'the play'}`}>
     {[0, 5, 10, 15, 20, 25, 30].filter((d) => d < top).map((d) => <line key={d} x1="0" x2={w} y1={Y(d)} y2={Y(d)} stroke={d ? '#d3ded7' : INK} stroke-width={d ? 0.1 : 0.22} />)}

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { betterOption, playInfo, type PlayInfo } from '../core/analyze';
 import { ballAt, spaceAt } from '../core/ball';
+import { calm } from '../core/line';
 import { at, between, YPS_TO_MPH } from '../core/motion';
 import type { Project, Pt } from '../core/types';
 import { ballChoice, effort, forkTime, whatIf, type BallPlan, type Change } from '../core/variation';
-import { download, f1, Jersey, outcome, playTitle, Success, who } from './bits';
+import { download, f1, Jersey, outcome, playTitle, smoothLines, Success, who } from './bits';
 import type { CamMode, Placed, RouteMode, Scene3D } from './scene3d';
 import { go, href, useStore } from './store';
 
@@ -40,7 +41,7 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
   const { play } = info, m = play.moments, from = Math.max(play.start, (m.snap ?? play.start) - 0.8);
   const [view, setView] = useState<'3d' | '2d'>('3d'), [cam, setCam] = useState<CamMode>('free'), [sel, setSel] = useState<string | undefined>(focus);
   const [t, setT] = useState(from), [on, setOn] = useState(false), [rate, setRate] = useState<Rate>('1'), [routes, setRoutes] = useState<RouteMode>('offence');
-  const [space, setSpace] = useState(false), [again, setAgain] = useState(false), [big, setBig] = useState(false), [fail, setFail] = useState(''), [clip, setClip] = useState<'' | 'saving' | string>(''), [ready, setReady] = useState(false);
+  const [space, setSpace] = useState(false), [again, setAgain] = useState(false), [big, setBig] = useState(false), [fail, setFail] = useState(''), [clip, setClip] = useState<'' | 'saving' | string>(''), [ready, setReady] = useState(false), [smooth, setSmooth] = useState(() => smoothLines());
   const stage = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), bar = useRef<HTMLInputElement>(null), scene = useRef<Scene3D | null>(null), clock = useRef(t), rec = useRef<{ stop: (save: boolean) => void } | null>(null);
   /** Move to a moment. The picture follows at once; the page around it only needs a few updates a second. */
   const seek = (v: number, quiet = false) => { clock.current = v; scene.current?.setTime(v); if (bar.current) bar.current.value = String(v); if (!quiet) setT(v); };
@@ -52,7 +53,7 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
     Promise.all([import('./scene3d'), document.fonts.load('700 46px "Barlow Condensed"')]).then(([{ Scene3D }]) => {
       if (gone || !host.current) return;
       try {
-        const s = new Scene3D(host.current, proj.field, proj); s.load(real); s.set({ routes, space }); s.setTime(clock.current); s.setMode(cam, sel);
+        const s = new Scene3D(host.current, proj.field, proj); s.set({ routes, space, smooth }); s.load(real); s.setTime(clock.current); s.setMode(cam, sel);
         s.onPick = (id) => setSel((old) => (old === id ? undefined : id)); s.onMove = (id, l) => moved.current(id, l); s.onGrab = () => grab.current(); scene.current = s; setReady(true);
       } catch (e) { console.error(e); setFail('This browser could not start 3D graphics, so the 2D view is shown.'); setView('2d'); }
     });
@@ -61,7 +62,7 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
   useEffect(() => { const s = scene.current; if (!s) return; s.show(top ? { info, from: since } : null); s.setBoard(board); s.setTime(clock.current); }, [ready, info, board]);
   useEffect(() => { if (scene.current) scene.current.canDrag = !on && clip !== 'saving'; }, [ready, on, clip]);
   useEffect(() => { scene.current?.setMode(cam, sel); }, [cam, sel]);
-  useEffect(() => { scene.current?.set({ routes, space }); }, [routes, space]);
+  useEffect(() => { scene.current?.set({ routes, space, smooth }); }, [routes, space, smooth]);
   useEffect(() => {
     if (!on) return;
     let raf = 0, last = performance.now(), told = 0;
@@ -128,7 +129,7 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
           {!ready && <span class="wait">Setting up the field…</span>}
           {ready && !on && !top && clip !== 'saving' && t <= from + 0.01 && <button class="bigplay" onClick={toggle} aria-label="Play the replay"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M7 4.5v15l13-7.5z" fill="currentColor" /></svg></button>}
           <span class={`tag3d ${top ? 'mine' : ''}`}>{top ? 'What if? This is your version, not what really happened' : 'Body movement and ball path are illustrated'}</span>
-        </div> : <Flat proj={proj} info={info} from={since} board={board} t={t} sel={sel} routes={routes} space={space} />}
+        </div> : <Flat proj={proj} info={info} from={since} board={board} t={t} sel={sel} routes={routes} space={space} smooth={smooth} />}
           <span class="tip3d" role="status">{fail || (clip === 'saving' ? 'Saving the clip while it plays. Keep this page open.' : clip) || `${run && last ? `${name(last)}: ${run.yards.toFixed(0)} yards, about ${run.seconds.toFixed(1)} seconds. Drag again to add to the line, or drag someone else. ` : `${here}${view === '3d' && cam === 'free' ? 'Drag the field to turn, right-drag to slide, scroll to zoom. ' : view === '3d' && cam === 'roam' ? 'Drag to look around. W A S D to move, E and Q for up and down, Shift to go faster. ' : ''}Click a player to highlight them.`}`}</span>
         </div>
         <div class={`whatif ${top ? 'on' : ''}`} role="group" aria-label="What if?">
@@ -146,10 +147,11 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
           <div class="tl"><input ref={bar} type="range" min={play.start} max={play.end} step="0.01" defaultValue={String(from)} aria-label="Time in play" onInput={(e) => jump(Number(e.currentTarget.value))} />{marks.map((k) => <i key={k} style={`left:calc(8px + (100% - 16px) * ${(m[k]! - play.start) / span})`} />)}{top && <i class="fork" style={`left:calc(8px + (100% - 16px) * ${(forkTime(steps[0]) - play.start) / span})`} />}</div>
           <div class="row"><button class="btn play" onClick={toggle} disabled={clip === 'saving'}>{on ? 'Pause' : 'Play'}</button>
             {marks.map((k) => <button key={k} class="btn" disabled={clip === 'saving'} onClick={() => jump(m[k]!)}>{LABEL[k]}</button>)}
-            <select class="btn" aria-label="Speed" value={rate} onChange={(e) => setRate(e.currentTarget.value as Rate)}><option value="1">Normal speed</option><option value="auto">Slow at key moments</option><option value="0.5">Half speed</option><option value="0.25">Slow motion</option></select>
+            <select class="btn" aria-label="Speed" value={rate} onChange={(e) => setRate(e.currentTarget.value as Rate)}><option value="1">Normal speed</option><option value="auto">Slow key moments</option><option value="0.5">Half speed</option><option value="0.25">Slow motion</option></select>
             <button class={`btn ${again ? 'on' : ''}`} aria-pressed={again} onClick={() => setAgain(!again)}>Repeat</button>
             <span class="push" />
-            <select class="btn" aria-label="Routes" value={routes} onChange={(e) => setRoutes(e.currentTarget.value as RouteMode)}><option value="offence">Routes: offence</option><option value="all">Routes: everyone</option><option value="none">Routes: hidden</option></select>
+            <select class="btn" aria-label="Routes" value={routes} onChange={(e) => setRoutes(e.currentTarget.value as RouteMode)}><option value="offence">Routes: offence</option><option value="all">Routes: all</option><option value="none">Routes: hidden</option></select>
+            <button class={`btn ${smooth ? 'on' : ''}`} aria-pressed={smooth} title="Takes small wiggles out of the drawn lines. Speeds and distances do not change." onClick={() => setSmooth(smoothLines(!smooth))}>Smooth lines</button>
             <button class={`btn ${space ? 'on' : ''}`} aria-pressed={space} disabled={!!info.fewDefenders} title={info.fewDefenders ? 'Follow more defenders to use this' : undefined} onClick={() => setSpace(!space)}>Show space</button></div>
           <div class="row last"><div class="cams" role="group" aria-label="Camera">{CAMS.map(([k, l]) => <button key={k} class={`btn ${view === '3d' && cam === k ? 'on' : ''} ${k === 'roam' ? 'mouse' : ''}`} aria-pressed={view === '3d' && cam === k} onClick={() => pickCam(k)}>{l}</button>)}<button class={`btn ${view === '2d' ? 'on' : ''}`} aria-pressed={view === '2d'} disabled={clip === 'saving'} onClick={() => setView('2d')}>2D</button></div>
             {view === '3d' && cam === 'free' && <button class="btn" onClick={() => scene.current?.resetFree()}>Reset</button>}
@@ -173,14 +175,15 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
   );
 }
 
-function Flat({ proj, info, from, board, t, sel, routes, space }: { proj: Project; info: PlayInfo; from: Record<string, number>; board: Map<string, Placed> | null; t: number; sel?: string; routes: RouteMode; space: boolean }) {
+function Flat({ proj, info, from, board, t, sel, routes, space, smooth }: { proj: Project; info: PlayInfo; from: Record<string, number>; board: Map<string, Placed> | null; t: number; sel?: string; routes: RouteMode; space: boolean; smooth: boolean }) {
   const f = proj.field, p = info.play, xs = info.players.flatMap((q) => between(q.path, p.start, p.end).map((s) => s.x)), mid = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const w = Math.min(f.length + 4, Math.max((f.width + 4) * 1.6, Math.max(...xs) - Math.min(...xs) + 6)), x0 = Math.max(-2, Math.min(f.length + 2 - w, mid - w / 2)), Y = (y: number) => f.width - y, ball = ballAt(info, t, f), here = (id: string): Pt | null => board?.get(id) ?? at(info.players.find((q) => q.id === id)!.path, t, 0.4);
+  const w = Math.min(f.length + 4, Math.max((f.width + 4) * 1.6, Math.max(...xs) - Math.min(...xs) + 6)), x0 = Math.max(-2, Math.min(f.length + 2 - w, mid - w / 2)), Y = (y: number) => f.width - y, ball = ballAt(info, t, f), draw = (l: { x: number; y: number; t: number }[]) => (smooth ? calm(l) : l);
+  const lines = useMemo(() => new Map(info.players.map((q) => [q.id, draw(between(q.path, p.moments.snap ?? p.start, p.moments.pull ?? p.end))])), [info, smooth]), mine = useMemo(() => new Map(info.players.filter((q) => from[q.id] !== undefined).map((q) => [q.id, draw(between(q.path, from[q.id], Infinity))])), [info, from, smooth]), here = (id: string): Pt | null => board?.get(id) ?? at(info.players.find((q) => q.id === id)!.path, t, 0.4);
   return <svg class="replay2d" viewBox={`${x0} -2 ${w} ${f.width + 4}`} role="img" aria-label="Top-down view of the play">
     <rect x="0" y="0" width={f.length} height={f.width} fill="#3c7f57" stroke="#fff" stroke-width=".2" />{[0, f.length - f.endzone].map((x) => <rect key={x} x={x} y="0" width={f.endzone} height={f.width} fill="#24604a" />)}
     {[f.endzone, f.length / 2, f.length - f.endzone].map((x) => <line key={x} x1={x} x2={x} y1="0" y2={f.width} stroke="#fff" stroke-width=".18" />)}{info.los !== null && <line x1={info.los} x2={info.los} y1="0" y2={f.width} stroke="#f2c500" stroke-width=".2" />}
-    {info.players.filter((q) => routes === 'all' || (routes === 'offence' && (q.side === p.offense || q.id === sel))).map((q) => <polyline key={q.id} points={between(q.path, p.moments.snap ?? p.start, p.moments.pull ?? p.end).map((s) => `${s.x.toFixed(2)},${Y(s.y).toFixed(2)}`).join(' ')} fill="none" stroke={q.side === 'us' ? '#ffc3a8' : '#c0d6ff'} stroke-width={q.id === sel ? 0.4 : 0.18} opacity={!sel || q.id === sel ? 0.95 : 0.4} />)}
-    {info.players.filter((q) => from[q.id] !== undefined).map((q) => <polyline key={`w${q.id}`} points={between(q.path, from[q.id], Infinity).map((s) => `${s.x.toFixed(2)},${Y(s.y).toFixed(2)}`).join(' ')} fill="none" stroke="#ff6fdc" stroke-width=".32" />)}
+    {info.players.filter((q) => routes === 'all' || (routes === 'offence' && (q.side === p.offense || q.id === sel))).map((q) => <polyline key={q.id} points={(lines.get(q.id) ?? []).map((s) => `${s.x.toFixed(2)},${Y(s.y).toFixed(2)}`).join(' ')} fill="none" stroke={q.side === 'us' ? '#ffc3a8' : '#c0d6ff'} stroke-width={q.id === sel ? 0.4 : 0.18} opacity={!sel || q.id === sel ? 0.95 : 0.4} />)}
+    {info.players.filter((q) => from[q.id] !== undefined).map((q) => <polyline key={`w${q.id}`} points={(mine.get(q.id) ?? []).map((s) => `${s.x.toFixed(2)},${Y(s.y).toFixed(2)}`).join(' ')} fill="none" stroke="#ff6fdc" stroke-width=".32" />)}
     {space && spaceAt(info, t, board ?? undefined).map((g) => { const a = here(g.id)!, b = here(g.near)!, x = (a.x + b.x) / 2, y = (Y(a.y) + Y(b.y)) / 2; return <g key={g.id}><line x1={a.x} y1={Y(a.y)} x2={b.x} y2={Y(b.y)} stroke={g.yards >= 4 ? '#8cf0a8' : g.yards < 2 ? '#ff8a6e' : '#ffd84d'} stroke-width=".22" /><text x={x} y={y - 1.15} text-anchor="middle" font-size="1.15" font-weight="700" fill="#fff" stroke="#17352a" stroke-width=".3" paint-order="stroke">{g.yards.toFixed(1)}</text></g>; })}
     {info.players.map((q) => { const s = here(q.id); return s && <g key={q.id}><circle cx={s.x} cy={Y(s.y)} r=".95" fill={q.side === 'us' ? '#d9480f' : '#2563c9'} stroke={q.id === sel ? '#f2c500' : '#fff'} stroke-width={q.id === sel ? 0.4 : 0.14} /><text x={s.x} y={Y(s.y) + 0.37} text-anchor="middle" font-size="1.02" font-weight="700" fill="#fff">{who(proj, q.id)?.number || '?'}</text></g>; })}
     {ball && <ellipse cx={ball.x} cy={Y(ball.y) - 0.25 * ball.z} rx=".48" ry=".3" fill="#6b3416" stroke="#fff" stroke-width=".12" />}

@@ -60,3 +60,6 @@ export function download(name: string, data: string | Blob, type: string) {
   a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+
+/** Whether running lines are drawn calm or exactly as tracked. Remembered on this device. */
+export const smoothLines = (set?: boolean): boolean => { try { if (set !== undefined) localStorage.setItem('ffa-lines', set ? 'smooth' : 'exact'); return localStorage.getItem('ffa-lines') !== 'exact'; } catch { return set ?? true; } };

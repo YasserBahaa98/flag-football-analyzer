@@ -101,6 +101,7 @@ try {
   const pull = async (dx, dy) => { const p = await grab(); await page.mouse.down(); await page.mouse.move(p[0] + dx, p[1] + dy, { steps: 14 }); await page.mouse.up(); await page.waitForTimeout(150); };
   await pull(150, 40); await page.waitForSelector('.whatif.on'); const one = await pic(); await pull(60, 50); const two = await pic(); await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
   ok('what if: players can be dragged and undone', one !== before && two !== one && (await pic()) === one);
+  await page.click('text=Smooth lines'); const exact = await pic(); await page.click('text=Smooth lines'); ok('smooth lines can be switched off and on', exact !== one && (await pic()) === one);
   const ways = await page.locator('select[aria-label="Ball"] option').count(); await page.selectOption('select[aria-label="Ball"]', { index: ways - 1 }); await page.selectOption('select[aria-label="Other players"]', 'stay');
   await page.click('text=Play my version'); await page.waitForTimeout(900); const t3 = await at(); await page.keyboard.press(' '); await page.waitForTimeout(100); await pull(-60, 30);
   ok('what if: plays the new version, and can branch again from it', ways > 2 && t3 > t2 + 0.3 && (await page.locator('.tip3d').innerText()).includes('yards, about'));
