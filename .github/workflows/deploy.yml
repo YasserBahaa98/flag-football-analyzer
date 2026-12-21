@@ -3,14 +3,9 @@ name: Publish website
 on:
   push:
     branches: [main]
-  # While Settings > Pages > Source is "Deploy from a branch", GitHub also publishes the raw
-  # files, which show a blank page. Publishing again afterwards puts the real app back.
-  # With Source set to "GitHub Actions" this never runs and can be removed.
-  workflow_run:
-    workflows: [pages build and deployment]
-    types: [completed]
   workflow_dispatch:
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -35,5 +30,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
+      # While Settings > Pages > Source is "Deploy from a branch", GitHub also publishes the raw
+      # files, which show a blank page. Wait for that to finish so the real app goes on top.
+      # With Source set to "GitHub Actions" there is nothing to wait for and this can go.
+      - name: Wait for GitHub's own raw publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 36); do
+            left=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=20" --jq '[.workflow_runs[] | select(.event == "dynamic" and .status != "completed")] | length')
+            [ "$left" = "0" ] && [ "$i" -gt 2 ] && break
+            sleep 5
+          done
       - id: deploy
         uses: actions/deploy-pages@v4
