@@ -4,6 +4,7 @@ import type { Game, Play, Project } from '../core/types';
 import { who } from './bits';
 import { OpenVideo, spot } from './Film';
 import { useTime, type Source } from './source';
+import { go, openProject } from './store';
 
 /** Zoom and slide of the picture, in screen pixels from the middle of the pane. */
 export type Look = { z: number; x: number; y: number };
@@ -43,7 +44,8 @@ export function VideoPane({ proj, game, play, source, sel, onPick, look, version
           return <g key={k.id} data-id={id}><ellipse cx={p.x * 1000} cy={p.y * H} rx={13 * u} ry={4.5 * u} fill={on ? '#f2c500' : 'transparent'} fill-opacity=".45" stroke={on ? '#f2c500' : c} stroke-width={(on ? 3.2 : 2) * u} />
             <text x={p.x * 1000} y={p.y * H + 17 * u} text-anchor="middle" font-size={13 * u} font-weight="700" fill="#fff" stroke="#0b1411" stroke-width={3 * u} paint-order="stroke">{n ? n.number || n.name.slice(0, 2) : '?'}</text></g>;
         })}</svg>}</div>
-      <span class="tag3d">{version ? 'What really happened' : source.demo ? 'Demo video (drawn)' : 'Real video'}</span>
+      <span class="tag3d">{version ? 'What really happened' : source.demo ? 'Drawing, not real footage' : 'Real video'}</span>
+      {source.demo && <div class="standin"><b>Your real game video plays here.</b> The demo game is made up, so it only has this drawing. <button class="link" onClick={() => openProject('team').then(() => go('film'))}>Open my own game video</button></div>}
       <div class="vtools"><button class="btn" aria-pressed={names} onClick={() => setNames(!names)}>{names ? 'Hide numbers' : 'Show numbers'}</button>{l.z > 1 && <button class="btn" onClick={() => set(PLAIN)}>Whole picture</button>}</div>
     </div>
   );
