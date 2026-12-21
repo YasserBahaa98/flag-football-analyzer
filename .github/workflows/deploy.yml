@@ -3,6 +3,12 @@ name: Publish website
 on:
   push:
     branches: [main]
+  # While Settings > Pages > Source is "Deploy from a branch", GitHub also publishes the raw
+  # files, which show a blank page. Publishing again afterwards puts the real app back.
+  # With Source set to "GitHub Actions" this never runs and can be removed.
+  workflow_run:
+    workflows: [pages build and deployment]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
