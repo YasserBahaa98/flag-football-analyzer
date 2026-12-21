@@ -70,7 +70,7 @@ type Arm = { side: 1 | -1; shoulder: T.Group; elbow: T.Group; hand: T.Object3D }
 type Leg = { side: 1 | -1; hip: T.Group; knee: T.Group; ankle: T.Group };
 
 export class Figure {
-  root = new T.Group(); hit: T.Mesh;
+  root = new T.Group();
   private body = new T.Group(); private spine = new T.Group(); private neck = new T.Group();
   private arms: Arm[] = []; private legs: Leg[] = []; readonly flags: T.Mesh[] = [];
   private mats: T.MeshStandardMaterial[]; private shown = 1;
@@ -93,7 +93,6 @@ export class Figure {
       add(s.thigh, skin, hip); add(s.shin, skin, knee); add(s.foot, skin, ankle); knee.add(ankle); hip.add(knee); this.body.add(hip); this.legs.push({ side, hip, knee, ankle });
       const flag = add(s.flag, cloth, this.body); flag.position.set(-side * 0.2, 0.07, 0); this.flags.push(flag);
     }
-    this.hit = new T.Mesh(new T.CylinderGeometry(0.6, 0.6, 2.2, 8), new T.MeshBasicMaterial()); this.hit.position.y = 1.1; this.hit.visible = false; this.root.add(this.hit);
   }
 
   hand(side: 1 | -1, out = V()) { return this.arms.find((a) => a.side === side)!.hand.getWorldPosition(out); }
@@ -102,7 +101,7 @@ export class Figure {
   fade(o: number) {
     if (o === this.shown) return; this.shown = o;
     for (const m of this.mats) { m.transparent = o < 1; m.opacity = o; m.depthWrite = o > 0.5; m.needsUpdate = true; }
-    this.root.traverse((q) => { if (q !== this.hit) q.castShadow = o > 0.5; });
+    this.root.traverse((q) => { q.castShadow = o > 0.5; });
   }
 
   pose(p: Pose) {
@@ -148,7 +147,7 @@ export class Figure {
     a.elbow.rotation.x = mix(a.elbow.rotation.x, -flex, w);
   }
 
-  dispose() { this.mats.forEach((m) => { m.map?.dispose(); m.dispose(); }); this.hit.geometry.dispose(); }
+  dispose() { this.mats.forEach((m) => { m.map?.dispose(); m.dispose(); }); }
 }
 
 /** A football with white stripes and laces, pointing along +z. */

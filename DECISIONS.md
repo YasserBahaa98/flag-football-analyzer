@@ -27,3 +27,13 @@
 
 - An early Python tracking script. Its published result was wrong: the test clip had a cut between two camera shots in the middle, so tracks could not have survived it.
 - A 4-bit version of the model: found the same number of people but was slower.
+
+## 3D replay
+
+**The replay is the main screen, built for laptops.** Games are usually filmed from the side, so the 3D view adds what the video cannot show.
+
+**Body movement is calculated, not measured.** Steps match the distance covered, so feet do not slide. The screen always says that movement and ball path are illustrated.
+
+**"What if?" makes an ordinary play.** A version is built from the real play plus the dragged lines, so every camera, the space view and clips work on it without special cases. Undo drops the last version. Dragged players speed up and slow down believably, and are capped near the top speed measured on that play.
+
+**Other players do not react in "What if?".** They repeat what they really did or stand still. A guessed reaction would look like evidence and is not.

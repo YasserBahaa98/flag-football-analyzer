@@ -1,5 +1,7 @@
 # Flag Football Analyzer
 
+**Open it: https://yasserbahaa98.github.io/flag-football-analyzer/** (best on a laptop, in Chrome or Edge)
+
 A free web app that helps a flag football team learn from its own game video. You cut the video into plays, follow the players, and get 3D replays, player profiles, team habits, a practice plan and reports you can send to a phone.
 
 - **Free.** No account, no subscription, nothing to install.
@@ -27,7 +29,11 @@ Use Chrome or Edge on a computer for the film work. Reports are made for phones.
 2. **Field.** Click a cone or corner in the video, then the same spot on the small field. Do at least 4. You do this once per camera position, not once per play.
 3. **Players.** Press **Find players with AI**, then say who is who. Fix mistakes with *Join*, *Split* and *Correct by clicking*. You can also press **Trace a player** and do it all by hand.
 4. **Notes.** Draw on the picture and leave a comment for a player.
-5. **Replay.** Watch the play from above, in 3D, from behind the quarterback or through a player's eyes. **Who was open at the throw?** compares every receiver's space.
+5. **Replay.** Watch the play in 3D: turn it with the mouse, roam freely, or pick the sideline, overhead, quarterback, defence or a player's own view. **Who was open at the throw?** compares every receiver's space, and **Show space** draws it on the field. **Save clip** makes a video for the team chat.
+   - **Free roam:** drag to look around, W A S D to move, E and Q for up and down, Shift to go faster. It works while the play runs too.
+   - **What if?** Pause at any moment and drag players to try something that did not happen. Their new lines are drawn in pink. Choose who gets the ball and whether the others carry on or stand still, then press **Play my version**. **Back to the real play** returns to the moment you paused. The real play is never changed, and your versions are not saved, so use **Save clip** to keep one.
+
+Only the paths on the ground come from your video. Arms, legs, the way players face and the flight of the ball are drawn to match. In **What if?**, other players do what they really did: they do not react to your change.
 6. **Players, Team and Practice plan** fill themselves in. Every finding links to the plays behind it.
 7. **Share and save.** Make a report file for a player or the team, and download spreadsheets.
 
@@ -75,7 +81,7 @@ The app is a folder of plain files. Whoever has the address can open the app, bu
 
 **Netlify (simplest).** Go to <https://app.netlify.com/drop> and drag the built `dist` folder onto the page. The free plan has a monthly allowance that a single team is unlikely to use up.
 
-**GitHub Pages.** On a free GitHub account this works only if the repository is public. The website itself is public either way.
+**GitHub Pages (in use now).** Every change to this repository updates the website by itself. In the repository's **Settings > Pages**, set **Source** to **GitHub Actions**. On a free GitHub account this needs a public repository. The website itself is public either way.
 
 **Not Cloudflare Pages:** it refuses files over 25 MB, and one file here is 28 MB.
 

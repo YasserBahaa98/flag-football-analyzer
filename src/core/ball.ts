@@ -39,9 +39,9 @@ export function nearestOpponent(i: PlayInfo, id: string | undefined, t: number):
   return best;
 }
 
-/** Each receiver's nearest defender right now. Empty when too few defenders were followed to be fair. */
-export function spaceAt(i: PlayInfo, t: number): { id: string; near: string; yards: number }[] {
-  const here = i.players.map((p) => ({ p, s: at(p.path, t) })).filter((q) => q.s);
+/** Each receiver's nearest defender right now. `placed` holds players the coach has moved by hand. Empty when too few defenders were followed to be fair. */
+export function spaceAt(i: PlayInfo, t: number, placed?: Map<string, Pt>): { id: string; near: string; yards: number }[] {
+  const here = i.players.map((p) => ({ p, s: placed?.get(p.id) ?? at(p.path, t) })).filter((q) => q.s);
   const rec = here.filter((q) => q.p.side === i.play.offense && q.p.id !== i.play.passerId), def = here.filter((q) => q.p.side !== i.play.offense);
   if (!rec.length || def.length < rec.length) return [];
   return rec.map(({ p, s }) => {

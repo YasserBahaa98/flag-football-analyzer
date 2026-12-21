@@ -84,15 +84,29 @@ try {
   await page.click('.ctrl >> text=Snap'); const t0 = await at(); await page.click('.replay .play'); await page.waitForTimeout(900); await page.click('.replay .play'); const t1 = await at(); await page.waitForTimeout(250);
   ok('replay plays and pauses', t1 > t0 + 0.4 && Math.abs((await at()) - t1) < 0.02, `${t0.toFixed(1)}s to ${t1.toFixed(1)}s`);
   await page.locator('h1').click(); await page.keyboard.press('ArrowRight'); ok('arrow keys step the replay', Math.abs((await at()) - t1 - 0.1) < 0.02);
-  const cams = ['Move around', 'Sideline', 'Overhead', 'Behind QB', 'Defence', 'Follow', "Player's eyes"];
+  const cams = ['Orbit', 'Free roam', 'Sideline', 'Overhead', 'Behind QB', 'Defence', 'Follow', "Player's eyes"];
   for (const [i, c] of cams.entries()) { await page.keyboard.press(String(i + 1)); await page.waitForSelector(`.cams [aria-pressed=true]:text-is("${c}")`); await page.waitForTimeout(120); }
-  ok('all seven cameras work', true); await page.keyboard.press('2'); await page.waitForTimeout(1000);
+  ok('all eight cameras work', true); await page.keyboard.press('3'); await page.waitForTimeout(1000);
   await page.click('.cams >> text=2D'); await page.waitForSelector('svg.replay2d'); await page.click('.cams >> text=Behind QB'); await page.waitForSelector('.replay3d canvas'); await page.waitForTimeout(300); ok('switches to 2D and back', true);
   await page.click('.ctrl >> text=Snap'); await page.waitForTimeout(300);
   if (await page.locator('.plist [aria-current=true]').count()) await page.click('.plist [aria-current=true]');
   const box = await page.locator('.replay3d canvas').boundingBox(); let hit = false;
   for (let y = 0.45; y < 0.95 && !hit; y += 0.06) { await page.mouse.click(box.x + box.width / 2, box.y + box.height * y); await page.waitForTimeout(60); hit = (await page.locator('.plist [aria-current=true]').count()) > 0; }
   ok('tapping a player in 3D selects them', hit);
+  if (await page.locator('.plist [aria-current=true]').count()) await page.click('.plist [aria-current=true]');
+  // What if?: drag a player while paused, play it, change it, and return to the very same picture.
+  await page.click('.cams >> text=Overhead'); await page.click('.ctrl >> text=Snap'); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight'); await page.mouse.move(5, 5); await page.waitForTimeout(1200);
+  const canvas = page.locator('.replay3d canvas'), pic = async () => { await page.mouse.move(5, 5); await page.waitForTimeout(300); return (await canvas.screenshot()).toString('base64'); }, before = await pic(), t2 = await at(), b2 = await canvas.boundingBox();
+  const grab = async () => { for (let y = 0.15; y < 0.9; y += 0.05) for (let x = 0.15; x < 0.9; x += 0.02) { const p = [b2.x + b2.width * x, b2.y + b2.height * y]; await page.mouse.move(...p); if (await canvas.evaluate((c) => c.style.cursor === 'pointer')) return p; } throw new Error('no player to drag'); };
+  const pull = async (dx, dy) => { const p = await grab(); await page.mouse.down(); await page.mouse.move(p[0] + dx, p[1] + dy, { steps: 14 }); await page.mouse.up(); await page.waitForTimeout(150); };
+  await pull(150, 40); await page.waitForSelector('.whatif.on'); const one = await pic(); await pull(60, 50); const two = await pic(); await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
+  ok('what if: players can be dragged and undone', one !== before && two !== one && (await pic()) === one);
+  const ways = await page.locator('select[aria-label="Ball"] option').count(); await page.selectOption('select[aria-label="Ball"]', { index: ways - 1 }); await page.selectOption('select[aria-label="Other players"]', 'stay');
+  await page.click('text=Play my version'); await page.waitForTimeout(900); const t3 = await at(); await page.keyboard.press(' '); await page.waitForTimeout(100); await pull(-60, 30);
+  ok('what if: plays the new version, and can branch again from it', ways > 2 && t3 > t2 + 0.3 && (await page.locator('.tip3d').innerText()).includes('yards, about'));
+  await page.keyboard.press('b'); await page.waitForTimeout(200); ok('what if: goes back to the real play where it was paused', (await page.locator('.whatif.on').count()) === 0 && (await at()) === t2 && (await pic()) === before);
+  await page.click('.replay .play'); await page.waitForTimeout(500); await page.click('.cams >> text=Free roam'); await page.waitForTimeout(200); await page.keyboard.down('d'); await page.waitForTimeout(500); await page.keyboard.up('d'); const t4 = await at(); ok('free roam works while it plays', t4 > t2 + 0.5 || t4 >= Number(await page.locator('.tl input').getAttribute('max')) - 0.05);
+  await page.waitForFunction(() => document.querySelector('.replay .play').textContent === 'Play', undefined, { timeout: 15000 }); await page.mouse.move(5, 5); const r0 = await pic(); await page.keyboard.down('w'); await page.waitForTimeout(500); await page.keyboard.up('w'); const r1 = await pic(); await page.mouse.move(b2.x + 20, b2.y + 40); await page.mouse.down(); await page.mouse.move(b2.x + 140, b2.y + 60, { steps: 5 }); await page.mouse.up(); ok('free roam moves with the keys and looks with the mouse', r1 !== r0 && (await pic()) !== r1);
   await page.selectOption('select[aria-label="Speed"]', '1');
   const [mov] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), page.click('text=Save clip')]); const clip = `${OUT}clip.${mov.suggestedFilename().split('.').pop()}`; await mov.saveAs(clip);
   const info = execFileSync('ffprobe', ['-v', 'error', '-count_packets', '-show_entries', 'stream=codec_name,width,height,nb_read_packets', '-of', 'csv=p=0', clip]).toString().trim().split(',');
