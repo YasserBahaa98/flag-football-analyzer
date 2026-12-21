@@ -63,7 +63,7 @@ function Player({ proj, info, focus }: { proj: Project; info: PlayInfo; focus?: 
             <button class={`btn ${routes ? 'on' : ''}`} aria-pressed={routes} onClick={() => setRoutes(!routes)}>Routes</button></div>
           <div class="row"><button class={`btn ${view === '2d' ? 'on' : ''}`} onClick={() => setView('2d')}>From above, 2D</button>
             {([['free', '3D: move around'], ['above', '3D: overhead'], ['qb', '3D: behind QB'], ['eyes', '3D: player\'s eyes']] as [CamMode, string][]).map(([k, l]) => <button key={k} class={`btn ${view === '3d' && cam === k ? 'on' : ''}`} onClick={() => { setView('3d'); setCam(k); if (k === 'eyes' && !sel) setSel(play.targetId && info.players.some((p) => p.id === play.targetId) ? play.targetId : info.players[0].id); }}>{l}</button>)}</div>
-          <span class="small" style="color:#b9cac0" aria-live="polite">{fail || (view === '3d' && cam === 'free' ? 'Drag to turn, scroll to zoom, right-drag to slide.' : eyes ? 'Choose a player on the right.' : view === '3d' && cam === 'eyes' ? `Seeing what ${name(sel)} could see, looking toward the ball. Choose another player on the right.` : '')}</span>
+          <span class="small" style="color:#b9cac0" aria-live="polite">{fail || (view === '3d' && cam === 'free' ? 'Drag to turn, scroll to zoom, right-drag to slide.' : eyes ? 'Choose a player from the list.' : view === '3d' && cam === 'eyes' ? `Seeing what ${name(sel)} could see, looking toward the ball. Choose another player from the list.` : '')}</span>
         </div>
       </div>
       <div class="stack">

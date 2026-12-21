@@ -78,7 +78,7 @@ export function teamFocus(proj: Project, infos: PlayInfo[]): Focus[] {
   const s = teamStats(proj, infos, 'us'), out: Focus[] = [];
   const add = (weight: number, n: number, title: string, why: string, plays: Play[], drill: Drill) => out.push({ title, why, plays, drill, weight, small: n < 5 });
   const poor = s.byCall.filter((c) => c.judged >= 3 && c.wins / c.judged < 0.4).sort((a, b) => a.wins / a.judged - b.wins / b.judged)[0];
-  if (poor) add(1, poor.judged, `Fix or drop "${poor.label}"`, `It worked ${poor.wins} times out of ${poor.judged}.`, poor.plays, DRILLS.install);
+  if (poor) add(1, poor.judged, `Fix or drop "${poor.label}"`, `It worked ${poor.wins} of ${poor.judged} times.`, poor.plays, DRILLS.install);
   const tight = infos.filter((i) => i.play.offense === 'us' && i.spacing !== undefined && i.spacing < 5);
   if (tight.length >= 3) add(0.8, tight.length, 'Spread out more', `Receivers averaged under 5 yards from their nearest teammate on ${tight.length} passes, so one defender could cover two.`, tight.slice(0, 5).map((i) => i.play), DRILLS.spacing);
   const habit = tendencies(proj, infos, 'us').filter((t) => t.share >= 0.7)[0];

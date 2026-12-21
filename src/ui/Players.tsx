@@ -74,7 +74,7 @@ export function Trends({ per }: { per: { g: { name: string }; s: ReturnType<type
   };
   const list = [
     T('Room when the ball is thrown', ' yd', (s) => s.sepThrow, (s) => s.routes.length), T('Seconds to throw', ' s', (s) => s.timeToThrow, (s) => s.passes.length),
-    T('Top speed', ' mph', (s) => mean([...s.seen].map((q) => q.me.top).sort((a, b) => b - a).slice(0, 3)), (s) => s.seen.length), T('Flag pulls made', '%', (s) => (s.pulls.length / (s.pulls.length + s.missed.length)) * 100, (s) => s.pulls.length + s.missed.length),
+    T('Top speed, average of the 3 fastest plays', ' mph', (s) => mean([...s.seen].map((q) => q.me.top).sort((a, b) => b - a).slice(0, 3)), (s) => s.seen.length), T('Flag pulls made', '%', (s) => (s.pulls.length / (s.pulls.length + s.missed.length)) * 100, (s) => s.pulls.length + s.missed.length),
   ].filter(Boolean).slice(0, 3);
   return list.length ? <>{list}</> : <p class="muted">Not enough measured plays in two games yet.</p>;
 }

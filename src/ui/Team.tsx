@@ -21,15 +21,15 @@ export function Team({ q }: { q: URLSearchParams }) {
         <select class="in" style="width:auto" aria-label="Games" value={game} onChange={(e) => setGame(e.currentTarget.value)}><option value="">All games</option>{proj.games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></div></div>
       <div class="stack l">
         <div class="stats"><Stat v={pct(s.wins, s.judged)} label={`of ${s.judged} plays worked`} /><Stat v={f1(s.yards)} label="yards per play" /><Stat v={`${s.completions} of ${s.passes.length}`} label="passes completed" /><Stat v={f1(s.timeToThrow)} label="seconds to throw" /><Stat v={f1(s.yac)} label="yards after catch (est.)" /><Stat v={f1(s.spacing)} label="yards between receivers (est.)" /></div>
-        <div class="split">
+        <div class="split"><div class="stack l">
           <section class="panel stack"><div class="row between"><h2>What works</h2><Seg label="Group by" value={by} options={[['byCall', 'Play'], ['byFormation', 'Formation'], ['byDown', 'Down'], ['byLook', 'Defence']]} onChange={setBy} /></div>
             <div class="scroll"><SuccessBars rows={s[by]} onPick={by === 'byCall' || by === 'byFormation' ? (r) => { setFilter({ ...NONE, [by === 'byCall' ? 'call' : 'formation']: r.label }); document.getElementById('library')?.scrollIntoView({ behavior: 'smooth' }); } : undefined} /></div>
             <p class="small muted">A play works if it scores, or gains 40% of the yards needed on 1st down, 60% on 2nd, or all of them on 3rd and 4th.</p></section>
-          <section class="panel stack"><h2>Where passes go</h2><ThrowMap throws={s.throws} width={proj.field.width} link={(p) => href('replay', { play: p.id })} /><p class="small muted">Seen from behind the quarterback. Depth is estimated.</p></section>
-        </div>
-        <div class="split">
           <section class="panel"><h2 style="margin-bottom:12px">{them ? 'What to expect from them' : 'Work on this next'}</h2>{them ? <Habits proj={proj} list={habits} /> : focus.length ? <FocusList proj={proj} items={focus} /> : <p class="muted">Nothing stands out yet. More tagged plays will help.</p>}</section>
+          </div><div class="stack l">
+          <section class="panel stack"><h2>Where passes go</h2><ThrowMap throws={s.throws} width={proj.field.width} link={(p) => href('replay', { play: p.id })} /><p class="small muted">Seen from behind the quarterback. Depth is estimated.</p></section>
           {!them && <section class="panel"><h2 style="margin-bottom:4px">Habits a defence could spot</h2><p class="small muted" style="margin-bottom:10px">One choice made at least 60% of the time.</p><Habits proj={proj} list={habits} /></section>}
+          </div>
         </div>
         <Library proj={proj} infos={s.plays} filter={filter} setFilter={setFilter} />
       </div>
