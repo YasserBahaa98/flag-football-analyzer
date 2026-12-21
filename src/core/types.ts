@@ -1,0 +1,60 @@
+// Field coordinates are yards. x runs end line to end line, y runs from the
+// sideline nearest the camera to the far one. Image coordinates are fractions
+// (0 to 1) of the video's width and height, measured at a player's feet.
+export type Pt = { x: number; y: number };
+export type Side = 'us' | 'them';
+
+export type Field = { length: number; width: number; endzone: number };
+
+export type Player = { id: string; name: string; number: string; side: Side; position?: string };
+
+export type Mapping = { id: string; name: string; points: { img: Pt; field: Pt }[] };
+
+export type Game = {
+  id: string; name: string; date: string; opponent: string;
+  video?: { name: string; duration: number; aspect: number };
+  mappings: Mapping[];
+  demo?: number;
+};
+
+export type TrackPoint = { t: number; x: number; y: number; by: 'ai' | 'hand' };
+export type Track = { id: string; side?: Side; playerId?: string; points: TrackPoint[]; color?: [number, number, number] };
+
+export type Moment = 'snap' | 'throw' | 'catch' | 'pull';
+export type Result = 'complete' | 'incomplete' | 'interception' | 'run' | 'sack' | 'penalty';
+export const RESULTS: Record<Result, string> = {
+  complete: 'Complete', incomplete: 'Incomplete', interception: 'Interception',
+  run: 'Run', sack: 'Sack', penalty: 'Penalty',
+};
+
+export type Drawing = { id: string; kind: 'arrow' | 'circle' | 'free'; pts: Pt[]; t: number };
+export type Comment = { id: string; playerId?: string; t: number; text: string; still?: string };
+
+export type Play = {
+  id: string; gameId: string; start: number; end: number;
+  offense: Side; dir: 1 | -1;
+  down?: number; toGo?: number; formation?: string; call?: string; look?: string;
+  result?: Result; gain?: number; touchdown?: boolean;
+  passerId?: string; targetId?: string; pullerId?: string; missedPullIds?: string[];
+  moments: Partial<Record<Moment, number>>;
+  losX?: number;
+  mappingId?: string;
+  cameraMoved?: boolean;
+  tracks: Track[]; drawings: Drawing[]; comments: Comment[];
+};
+
+export type Project = {
+  version: 1; id: 'team' | 'demo'; teamName: string; field: Field;
+  players: Player[]; games: Game[]; plays: Play[];
+};
+
+export const FIELDS: Record<string, { label: string; field: Field }> = {
+  ifaf: { label: '5v5 international: 50 × 25 yards', field: { length: 70, width: 25, endzone: 10 } },
+  nflflag: { label: 'Wide: 50 × 30 yards', field: { length: 70, width: 30, endzone: 10 } },
+  small: { label: 'Small: 40 × 25 yards', field: { length: 60, width: 25, endzone: 10 } },
+};
+
+export const uid = () => Math.random().toString(36).slice(2, 10);
+export const emptyProject = (): Project => ({
+  version: 1, id: 'team', teamName: 'My team', field: { ...FIELDS.ifaf.field }, players: [], games: [], plays: [],
+});
