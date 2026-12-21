@@ -39,3 +39,5 @@
 **Other players do not react in "What if?".** They repeat what they really did or stand still. A guessed reaction would look like evidence and is not.
 
 **Running lines are drawn smooth, and only drawn.** The line runs straight through the middle of the wiggles and turns only where the player really turned (trend filtering). On known shapes with added shake it is closer to the true run than the tracked line is, and no drawn point is more than 0.3 yards from the path. Speeds, distances and players' positions never use it. A "bend as little as possible" version looked just as smooth but cut corners, so it was dropped.
+
+**Side by side, the video leads.** While playing, the replay shows the video's own time instead of running its own clock, so a stutter cannot pull them apart. The gap is at most one drawn picture and does not grow. When paused, both go to exactly the same moment. Plays are stored as times in the video, so the app warns when a file of a different length is opened.

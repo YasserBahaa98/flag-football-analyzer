@@ -6,10 +6,16 @@ import { at, between, YPS_TO_MPH } from '../core/motion';
 import type { Project, Pt } from '../core/types';
 import { ballChoice, effort, forkTime, whatIf, type BallPlan, type Change } from '../core/variation';
 import { download, f1, Jersey, outcome, playTitle, smoothLines, Success, who } from './bits';
+import { VideoPane, type Look } from './Side';
+import { useSource } from './source';
 import type { CamMode, Placed, RouteMode, Scene3D } from './scene3d';
 import { go, href, useStore } from './store';
 
+/** Stays on while going from play to play. */
+let beside = false;
+
 export function Replay({ q }: { q: URLSearchParams }) {
+  const [both, setBoth] = useState(beside), swap = () => { beside = !both; setBoth(beside); };
   const proj = useStore(), plays = proj.plays.filter((p) => p.tracks.length && playInfo(proj, p).mapped);
   const play = proj.plays.find((p) => p.id === q.get('play')) ?? plays[0];
   if (!play) return <><div class="top"><h1>Replay</h1></div><div class="panel empty"><h2>No plays to replay yet</h2><p>In the film room, map the field and follow the players on a play. It will then appear here in 2D and 3D.</p><a class="btn go" href={href('film')}>Go to the film room</a></div></>;
@@ -20,8 +26,8 @@ export function Replay({ q }: { q: URLSearchParams }) {
       <div class="top"><div><h1>{playTitle(proj, play)}</h1><p class="muted">{proj.games.find((g) => g.id === play.gameId)?.name} · {outcome(proj, info)} <Success i={info} /></p></div>
         <div class="row"><button class="btn" disabled={order < 1} onClick={() => go('replay', { play: plays[order - 1].id })}>Previous</button>
           <select class="in" style="width:auto;max-width:280px" aria-label="Choose play" value={play.id} onChange={(e) => go('replay', { play: e.currentTarget.value })}>{(plays.includes(play) ? plays : [play, ...plays]).map((p) => <option key={p.id} value={p.id}>{proj.games.length > 1 ? `G${proj.games.findIndex((g) => g.id === p.gameId) + 1} ` : ''}{playTitle(proj, p)}</option>)}</select>
-          <button class="btn" disabled={order >= plays.length - 1} onClick={() => go('replay', { play: plays[order + 1].id })}>Next</button><a class="btn" href={href('film', { game: play.gameId, play: play.id })}>See the video</a></div></div>
-      {info.mapped && info.players.length ? <Player key={play.id} proj={proj} info={info} focus={q.get('player') ?? undefined} />
+          <button class="btn" disabled={order >= plays.length - 1} onClick={() => go('replay', { play: plays[order + 1].id })}>Next</button><a class="btn" href={href('film', { game: play.gameId, play: play.id })}>Film room</a>{info.mapped && info.players.length > 0 && <button class={`btn ${both ? 'go' : ''}`} aria-pressed={both} onClick={swap}>Video side by side</button>}</div></div>
+      {info.mapped && info.players.length ? <Player key={play.id} proj={proj} info={info} focus={q.get('player') ?? undefined} both={both} swap={swap} />
         : <div class="panel empty"><h2>This play cannot be replayed yet</h2><p>{play.cameraMoved ? 'The camera moved during the play, so positions in yards would be wrong.' : 'Map the field, follow the players and set each one\'s team first.'}</p><a class="btn go" href={href('film', { game: play.gameId, play: play.id, step: play.cameraMoved || !info.mapped ? 'map' : 'track' })}>Finish this play</a></div>}
     </>
   );
@@ -32,7 +38,8 @@ type Rate = 'auto' | '1' | '0.5' | '0.25';
 
 const ROAM = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'];
 
-function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; focus?: string }) {
+function Player({ proj, info: real, focus, both, swap }: { proj: Project; info: PlayInfo; focus?: string; both: boolean; swap: () => void }) {
+  const game = proj.games.find((g) => g.id === real.play.gameId)!, source = useSource(both ? game.id : undefined, game.demo), look = useRef<Look>({ z: 1, x: 0, y: 0 });
   // "What if?": each step is a full version of the play, so undo simply drops the last one. The real play is never touched.
   const [steps, setSteps] = useState<Change[]>([]), top = steps[steps.length - 1], [placing, setPlacing] = useState(false);
   const info = useMemo(() => (top ? whatIf(top, proj.field) : real), [top, real, proj.field]);
@@ -44,7 +51,12 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
   const [space, setSpace] = useState(false), [again, setAgain] = useState(false), [big, setBig] = useState(false), [fail, setFail] = useState(''), [clip, setClip] = useState<'' | 'saving' | string>(''), [ready, setReady] = useState(false), [smooth, setSmooth] = useState(() => smoothLines());
   const stage = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), bar = useRef<HTMLInputElement>(null), scene = useRef<Scene3D | null>(null), clock = useRef(t), rec = useRef<{ stop: (save: boolean) => void } | null>(null);
   /** Move to a moment. The picture follows at once; the page around it only needs a few updates a second. */
-  const seek = (v: number, quiet = false) => { clock.current = v; scene.current?.setTime(v); if (bar.current) bar.current.value = String(v); if (!quiet) setT(v); };
+  const show = (v: number, quiet = false) => { clock.current = v; scene.current?.setTime(v); if (bar.current) bar.current.value = String(v); if (!quiet) setT(v); };
+  const lead = useRef<'video' | 'wait' | 'own'>('own'), want = useRef<number | null>(null), busy = useRef(false);
+  /** Bring the video to the replay's moment. While it is still busy, only the newest request is kept. */
+  const follow = async () => { if (!source) return; want.current = Math.min(clock.current, real.play.end); if (busy.current) return; busy.current = true; while (want.current !== null) { const w = want.current; want.current = null; await source.seek(w); } busy.current = false; };
+  const seek = (v: number) => { lead.current = 'own'; source?.pause(); show(v); void follow(); };
+  useEffect(() => { if (!source) return; const rate = source.rate; void follow(); return () => { want.current = null; source.pause(); source.rate = rate; }; }, [source]);
   const name = (id?: string) => who(proj, id)?.name ?? 'Unknown';
 
   useEffect(() => {
@@ -65,14 +77,26 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
   useEffect(() => { scene.current?.set({ routes, space, smooth }); }, [routes, space, smooth]);
   useEffect(() => {
     if (!on) return;
-    let raf = 0, last = performance.now(), told = 0;
-    const loop = (n: number) => {
-      const now = clock.current, key = [m.throw, m.catch, m.pull].some((k) => k !== undefined && now > k - 0.45 && now < k + 0.25), next = now + Math.min(0.1, (n - last) / 1000) * (rate === 'auto' ? (key ? 0.3 : 1) : Number(rate)); last = n;
-      if (next >= play.end) { if (again && !rec.current) { seek(top ? forkTime(top) : from); raf = requestAnimationFrame(loop); return; } seek(play.end); setOn(false); rec.current?.stop(true); return; }
-      const quiet = view === '3d' && n - told < 110; if (!quiet) told = n; seek(next, quiet); raf = requestAnimationFrame(loop);
+    let raf = 0, last = performance.now(), told = 0, over = false;
+    // While both run, the video leads and the replay shows the video's own time, so they cannot drift apart.
+    const speed = () => { const now = clock.current, key = [m.throw, m.catch, m.pull].some((k) => k !== undefined && now > k - 0.45 && now < k + 0.25); return rate === 'auto' ? (key ? 0.3 : 1) : Number(rate); };
+    const roll = () => {
+      if (!source || clock.current >= real.play.end - 0.05) { lead.current = 'own'; return; }
+      lead.current = 'wait'; want.current = null; source.pause();
+      void source.seek(clock.current).then(() => { if (over || lead.current !== 'wait') return; source.rate = speed(); source.play(); lead.current = 'video'; });
     };
-    raf = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf);
-  }, [on, rate, again, view, info]);
+    const loop = (n: number) => {
+      const now = clock.current, dt = Math.min(0.1, (n - last) / 1000); let next = now; last = n;
+      if (lead.current === 'video' && source) {
+        // Past the end of the real play, a "What if?" version runs on alone. The same if the video stops by itself.
+        if (now >= real.play.end - 0.01 || !source.playing) { lead.current = 'own'; source.pause(); }
+        else { const v = speed(); if (source.rate !== v) source.rate = v; next = Math.max(now, source.time); }
+      } else if (lead.current === 'own') next = now + dt * speed();
+      if (next >= play.end) { if (again && !rec.current) { seek(top ? forkTime(top) : from); roll(); raf = requestAnimationFrame(loop); return; } seek(play.end); setOn(false); rec.current?.stop(true); return; }
+      const quiet = view === '3d' && n - told < 110; if (!quiet) told = n; show(next, quiet); raf = requestAnimationFrame(loop);
+    };
+    roll(); raf = requestAnimationFrame(loop); return () => { over = true; cancelAnimationFrame(raf); if (lead.current !== 'own') { lead.current = 'own'; source?.pause(); void follow(); } };
+  }, [on, rate, again, view, info, source]);
 
   const toggle = () => { setPlacing(false); if (!on && clock.current >= play.end - 0.02) seek(top ? forkTime(top) : from); setOn(!on); };
   const jump = (v: number) => { setPlacing(false); setOn(false); seek(v); };
@@ -96,7 +120,7 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
     if (top && clip !== 'saving' && (e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.('input:not([type=range]),select,textarea,dialog')) return;
     if (view === '3d' && cam === 'roam' && ROAM.includes(e.code)) { scene.current?.key(e.code, true); e.preventDefault(); return; }
-    const act = e.key === ' ' && !(e.target as HTMLElement).closest?.('button,a,summary') ? toggle : e.key === 'ArrowLeft' ? () => jump(Math.max(play.start, clock.current - 0.1)) : e.key === 'ArrowRight' ? () => jump(Math.min(play.end, clock.current + 0.1)) : e.key === 'b' && top && clip !== 'saving' ? back : e.key === 'f' ? grow : e.key === 'Escape' && big ? grow : CAMS[Number(e.key) - 1] ? () => pickCam(CAMS[Number(e.key) - 1][0]) : null;
+    const act = e.key === ' ' && !(e.target as HTMLElement).closest?.('button,a,summary') ? toggle : e.key === 'ArrowLeft' ? () => jump(Math.max(play.start, clock.current - 0.1)) : e.key === 'ArrowRight' ? () => jump(Math.min(play.end, clock.current + 0.1)) : e.key === 'b' && top && clip !== 'saving' ? back : e.key === 'f' ? grow : e.key === 'v' && clip !== 'saving' ? swap : e.key === 'Escape' && big ? grow : CAMS[Number(e.key) - 1] ? () => pickCam(CAMS[Number(e.key) - 1][0]) : null;
     if (act) { e.preventDefault(); act(); }
   };
   useEffect(() => {
@@ -108,9 +132,15 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
   const save = () => {
     const s = scene.current, type = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((k) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(k)), src = host.current?.querySelector('canvas');
     if (!s || !src || !type) { setClip('This browser cannot save video. Try Chrome or Edge.'); return; }
-    const k = Math.min(1, 1280 / src.width), c = document.createElement('canvas'); c.width = Math.round((src.width * k) / 2) * 2; c.height = Math.round((src.height * k) / 2) * 2;
+    const two = source ? 2 : 1, k = Math.min(1, (source ? 960 : 1280) / src.width), c = document.createElement('canvas'), w = Math.round((src.width * k) / 2) * 2; c.width = w * two; c.height = Math.round((src.height * k) / 2) * 2;
     const g = c.getContext('2d')!, u = Math.max(13, c.height / 34), title = top ? `What if?  ${playTitle(proj, play)}` : `${playTitle(proj, play)}  ·  ${outcome(proj, info)}`, note = `${top ? 'A coach\'s idea, not what really happened. ' : ''}${proj.id === 'demo' ? 'Made-up demo. ' : ''}Movement and ball path are estimated`;
-    s.onFrame = (from) => { g.drawImage(from, 0, 0, c.width, c.height); g.fillStyle = 'rgba(11,20,17,.78)'; g.fillRect(0, c.height - u * 2.9, c.width, u * 2.9); g.fillStyle = '#fff'; g.font = `600 ${u * 1.15}px Barlow, sans-serif`; g.fillText(title, u, c.height - u * 1.6, c.width - 2 * u); g.fillStyle = '#c3d3ca'; g.font = `400 ${u * 0.82}px Barlow, sans-serif`; g.fillText(note, u, c.height - u * 0.55, c.width - 2 * u); };
+    /** The real video as it is framed on screen, on the left half. */
+    const left = () => {
+      if (!source) return;
+      const l = look.current, b = host.current!.getBoundingClientRect().width, z = l.z * (w / b), fw = Math.min(b, (b * c.height) / w * source.aspect) * z, fh = fw / source.aspect;
+      g.save(); g.beginPath(); g.rect(0, 0, w, c.height); g.clip(); g.fillStyle = '#0b1411'; g.fillRect(0, 0, w, c.height); g.drawImage(source.frame(), w / 2 + l.x * (w / b) - fw / 2, c.height / 2 + l.y * (w / b) - fh / 2, fw, fh); g.restore();
+    };
+    s.onFrame = (from) => { left(); g.drawImage(from, c.width - w, 0, w, c.height); g.fillStyle = 'rgba(11,20,17,.78)'; g.fillRect(0, c.height - u * 2.9, c.width, u * 2.9); g.fillStyle = '#fff'; g.font = `600 ${u * 1.15}px Barlow, sans-serif`; g.fillText(title, u, c.height - u * 1.6, c.width - 2 * u); g.fillStyle = '#c3d3ca'; g.font = `400 ${u * 0.82}px Barlow, sans-serif`; g.fillText(note, u, c.height - u * 0.55, c.width - 2 * u); };
     const r = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 9e6 }), parts: Blob[] = []; let keep = false, done = false;
     r.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
     r.onstop = () => { s.onFrame = undefined; if (keep) download(`${playTitle(proj, play).replace(/[^\w ]/g, '')} ${top ? 'what if' : 'replay'}.${type.includes('mp4') ? 'mp4' : 'webm'}`, new Blob(parts), type.split(';')[0]); setClip(keep ? 'Clip saved to your downloads.' : ''); };
@@ -125,12 +155,13 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
   return (
     <div class="big3d">
       <div class={`stage replay ${big ? 'big' : ''}`} ref={stage} onClick={(e) => { if (e.detail) (e.target as HTMLElement).closest('button')?.blur(); }} onChange={(e) => { const s = e.target as HTMLElement; if (s.tagName === 'SELECT') s.blur(); }}>
-        <div class="view">{view === '3d' ? <div class="replay3d" ref={host}>
+        <div class={`view ${both ? 'two' : ''}`}>{both && <VideoPane {...{ proj, game, source, sel, look }} play={real.play} version={!!top} onPick={(id) => setSel(id === sel && cam !== 'eyes' && cam !== 'follow' ? undefined : id)} />}
+          <div class="pane">{view === '3d' ? <div class="replay3d" ref={host}>
           {!ready && <span class="wait">Setting up the field…</span>}
           {ready && !on && !top && clip !== 'saving' && t <= from + 0.01 && <button class="bigplay" onClick={toggle} aria-label="Play the replay"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M7 4.5v15l13-7.5z" fill="currentColor" /></svg></button>}
           <span class={`tag3d ${top ? 'mine' : ''}`}>{top ? 'What if? This is your version, not what really happened' : 'Body movement and ball path are illustrated'}</span>
         </div> : <Flat proj={proj} info={info} from={since} board={board} t={t} sel={sel} routes={routes} space={space} smooth={smooth} />}
-          <span class="tip3d" role="status">{fail || (clip === 'saving' ? 'Saving the clip while it plays. Keep this page open.' : clip) || `${run && last ? `${name(last)}: ${run.yards.toFixed(0)} yards, about ${run.seconds.toFixed(1)} seconds. Drag again to add to the line, or drag someone else. ` : `${here}${view === '3d' && cam === 'free' ? 'Drag the field to turn, right-drag to slide, scroll to zoom. ' : view === '3d' && cam === 'roam' ? 'Drag to look around. W A S D to move, E and Q for up and down, Shift to go faster. ' : ''}Click a player to highlight them.`}`}</span>
+          <span class="tip3d" role="status">{fail || (clip === 'saving' ? 'Saving the clip while it plays. Keep this page open.' : clip) || `${run && last ? `${name(last)}: ${run.yards.toFixed(0)} yards, about ${run.seconds.toFixed(1)} seconds. Drag again to add to the line, or drag someone else. ` : `${here}${view === '3d' && cam === 'free' ? 'Drag the field to turn, right-drag to slide, scroll to zoom. ' : view === '3d' && cam === 'roam' ? 'Drag to look around. W A S D to move, E and Q for up and down, Shift to go faster. ' : ''}${both ? '' : 'Click a player to highlight them.'}`}`}</span></div>
         </div>
         <div class={`whatif ${top ? 'on' : ''}`} role="group" aria-label="What if?">
           <b>What if?</b>
@@ -156,6 +187,7 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
           <div class="row last"><div class="cams" role="group" aria-label="Camera">{CAMS.map(([k, l]) => <button key={k} class={`btn ${view === '3d' && cam === k ? 'on' : ''} ${k === 'roam' ? 'mouse' : ''}`} aria-pressed={view === '3d' && cam === k} onClick={() => pickCam(k)}>{l}</button>)}<button class={`btn ${view === '2d' ? 'on' : ''}`} aria-pressed={view === '2d'} disabled={clip === 'saving'} onClick={() => setView('2d')}>2D</button></div>
             {view === '3d' && cam === 'free' && <button class="btn" onClick={() => scene.current?.resetFree()}>Reset</button>}
             <span class="push" />{view === '3d' && (clip === 'saving' ? <button class="btn" onClick={() => { setOn(false); rec.current?.stop(false); }}>Stop saving</button> : <button class="btn" onClick={save}>Save clip</button>)}
+            {big && <button class={`btn ${both ? 'on' : ''}`} aria-pressed={both} disabled={clip === 'saving'} onClick={swap}>Video</button>}
             <button class="btn" onClick={grow}>{big ? 'Close full screen' : 'Full screen'}</button></div>
         </div>
       </div>
@@ -169,7 +201,7 @@ function Player({ proj, info: real, focus }: { proj: Project; info: PlayInfo; fo
             {better && <div class="note" style="margin-top:10px">{name(better.id)} had {(better.sep - better.targetSep).toFixed(1)} yards more room than the target. Worth pausing on this together: was it a safe throw?</div>}</div>}</div>
         <div class="panel"><h2 style="margin-bottom:8px">Players</h2><div class="plist" style="max-height:none">{info.players.map((p) => <button key={p.id} aria-current={p.id === sel} onClick={() => setSel(p.id === sel && cam !== 'eyes' && cam !== 'follow' ? undefined : p.id)}><span class={`dot ${p.side}`} /><span class="g">{who(proj, p.id) ? `${who(proj, p.id)!.number ? `#${who(proj, p.id)!.number} ` : ''}${name(p.id)}` : 'Unnamed'}{p.route && <span class="muted"> · {p.route}</span>}</span><span class="num small">{((at(p.path, t, 0.3)?.speed ?? 0) * YPS_TO_MPH).toFixed(0)} mph</span></button>)}</div>
           {chosen && !top && <div class="note" style="margin-top:10px"><b>{name(chosen.id)}</b>: top speed {chosen.top.toFixed(1)} mph, ran {chosen.distance.toFixed(0)} yards{chosen.route ? `, ${chosen.route.toLowerCase()} route` : ''}. All estimated.</div>}</div>
-        <p class="small muted keys">Keyboard: space plays, left and right arrows step, 1 to 8 change the camera, F is full screen. In "What if?", Ctrl+Z undoes and B goes back to the real play.</p>
+        <p class="small muted keys">Keyboard: space plays, left and right arrows step, 1 to 8 change the camera, V shows the real video beside the replay, F is full screen. In "What if?", Ctrl+Z undoes and B goes back to the real play.</p>
       </div>
     </div>
   );

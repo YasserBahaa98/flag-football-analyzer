@@ -13,7 +13,7 @@ const colorOf = (t: Track) => COLOR[t.side ?? 'none'];
 const MOMENTS: [Moment, string, string][] = [['snap', 'Snap', 's'], ['throw', 'Throw', 't'], ['catch', 'Catch', 'c'], ['pull', 'Flag pull', 'f']];
 
 /** Image position of a track at a time, or null when it is not being followed then. */
-function spot(t: Track, time: number): Pt | null {
+export function spot(t: Track, time: number): Pt | null {
   const p = t.points;
   if (!p.length || time < p[0].t - 0.2 || time > p[p.length - 1].t + 0.2) return null;
   const i = p.findIndex((q) => q.t >= time);
@@ -51,15 +51,17 @@ function GameForm({ onClose }: { onClose: () => void }) {
   </form></Modal>;
 }
 
-function OpenVideo({ game }: { game: Game }) {
-  const [state, setState] = useState<'idle' | 'opening' | 'bad'>('idle'), input = useRef<HTMLInputElement>(null);
+export function OpenVideo({ game }: { game: Game }) {
+  const [state, setState] = useState<'idle' | 'opening' | 'bad'>('idle'), [other, setOther] = useState<{ s: VideoSource; name: string } | null>(null), input = useRef<HTMLInputElement>(null);
+  const use = (s: VideoSource, name: string) => { edit((p) => { p.games.find((g) => g.id === game.id)!.video = { name, duration: s.duration, aspect: s.aspect }; }); setSource(game.id, s); };
   const open = async (file?: File) => {
     if (!file) return;
     setState('opening');
     try {
       const s = await VideoSource.open(file);
-      edit((p) => { p.games.find((g) => g.id === game.id)!.video = { name: file.name, duration: s.duration, aspect: s.aspect }; });
-      setSource(game.id, s);
+      // Plays are stored as times in the video, so a different or trimmed file would show the wrong moments.
+      if (game.video && Math.abs(game.video.duration - s.duration) > 1) { other?.s.dispose(); setOther({ s, name: file.name }); setState('idle'); return; }
+      use(s, file.name);
     } catch { setState('bad'); }
   };
   return (
@@ -68,6 +70,7 @@ function OpenVideo({ game }: { game: Game }) {
       <p>{game.video ? 'Browsers cannot keep videos open between visits. Your plays, tags and tracks are saved and will reappear.' : 'Pick a file or drop it here. It is read directly from your computer and is never uploaded.'}</p>
       <input ref={input} type="file" accept="video/*,.mp4,.mov,.m4v,.webm" class="sr" aria-label="Choose video file" onChange={(e) => open(e.currentTarget.files?.[0])} />
       <button class="btn go big" disabled={state === 'opening'} onClick={() => input.current?.click()}>{state === 'opening' ? 'Opening…' : 'Choose video'}</button>
+      {other && <div class="note warn" role="alert" style="text-align:left"><b>This looks like a different video.</b><br />"{other.name}" is {clock(other.s.duration)} long, but this game's video was {clock(game.video!.duration)}. Your plays would show at the wrong moments. Choose the original file, or <button class="link" onClick={() => use(other.s, other.name)}>use this one anyway</button>.</div>}
       {state === 'bad' && <div class="note err" role="alert" style="text-align:left"><b>This browser cannot read that video format.</b><br />iPhones often record in HEVC, which some browsers cannot open. Either open this page in Safari or Edge, or convert the file to MP4 (H.264) with a free tool such as HandBrake. For next time: iPhone Settings, Camera, Formats, Most Compatible.</div>}
     </div>
   );

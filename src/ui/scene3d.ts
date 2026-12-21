@@ -271,7 +271,12 @@ export class Scene3D {
       if (this.W / this.H > 1.25) { const h = Math.max((f.width + 3) / 2 / tan, (b - a + 5) / 2 / tan / (this.W / this.H)), look = new T.Vector3((a + b) / 2, 0, 0); return { pos: look.clone().setY(h), look, up: new T.Vector3(0, 0, -1), fov }; }
       const h = Math.max((b - a + 4) / 2 / tan, (f.width + 3) / 2 / tan / (this.W / this.H)); const look = new T.Vector3((a + b) / 2, 0, 0); return { pos: look.clone().setY(h), look, up: new T.Vector3(dir, 0, 0), fov };
     }
-    if (this.mode === 'side') return { pos: new T.Vector3(c.x * 0.85 + (los + dir * 5) * 0.15, 8, f.width / 2 + 12), look: new T.Vector3(c.x, 0.8, c.z * 0.45), up, fov: this.fov(35) };
+    if (this.mode === 'side') {
+      // Keeps every player in the picture, leaning towards the ball. Averaged over time so it glides.
+      let a = 0, b = 0, n = 0; for (let i = -5; i <= 5; i++) { const xs = info.players.flatMap((q) => { const s = at(q.path, t + i * 0.12, 1); return s ? [s.x] : []; }); if (xs.length) { a += Math.min(...xs); b += Math.max(...xs); n++; } }
+      const lo = n ? a / n : c.x - 8, hi = n ? b / n : c.x + 8, half = (hi - lo) / 2, x = (lo + hi) / 2 + clamp((c.x - (lo + hi) / 2) * 0.25, -2, 2), fov = (2 * Math.atan((half + 3.5) / 17 / (this.W / this.H)) * 180) / Math.PI;
+      return { pos: new T.Vector3(x * 0.9 + (los + dir * 5) * 0.1, 8, f.width / 2 + 12), look: new T.Vector3(x, 0.8, c.z * 0.35), up, fov: clamp(fov, 33, 62) };
+    }
     if (this.mode === 'defence') return { pos: new T.Vector3(Math.max(los * dir + 25, c.x * dir + 19) * dir, 8.5, c.z * 0.25), look: new T.Vector3(c.x * 0.5 + los * 0.5, 0.6, c.z * 0.5), up, fov: this.fov(42) };
     const sel = info.players.find((q) => q.id === this.follow);
     if (this.mode === 'follow' && sel) { const s = smooth(sel.id, 0.4) ?? c, d = sel.side === p.offense ? dir : -dir; return { pos: new T.Vector3(s.x - d * 5.2, 3, s.z + 1.1), look: new T.Vector3(s.x + d * 5, 0.9, s.z * 0.9), up, fov: this.fov(50) }; }
