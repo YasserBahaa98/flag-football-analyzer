@@ -63,7 +63,7 @@ function build(proj: Project, play: Play): PlayInfo {
   const info: PlayInfo = { ...base, mapped: true, los, losGuessed, rel };
 
   const named = paths.filter((p) => p.track.side);
-  const off = named.filter((p) => p.track.side === play.offense), def = named.filter((p) => p.track.side !== play.offense);
+  const def = named.filter((p) => p.track.side !== play.offense);
   const sepAt = (path: Sample[], t?: number) => {
     const me = t === undefined ? null : at(path, t);
     if (!me) return undefined;

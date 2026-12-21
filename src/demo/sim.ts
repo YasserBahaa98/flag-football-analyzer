@@ -122,22 +122,22 @@ export function simPlay(o: {
     }
     if (carrying) {
       for (const q of defenders) {
-        const slow = (slowed.get(q) ?? 0) > t ? 0.25 : 1, lead = Math.min(0.8, gap(q, target) / 9);
+        const slow = (slowed.get(q) ?? 0) > t ? 0.25 : t < caught! + 0.45 ? 0.55 : 0.97, lead = Math.min(0.8, gap(q, target) / 9);
         steer(q, target.d + target.vd * lead, target.l + target.vl * lead, slow);
-        if (gap(q, target) < 0.75 && t > caught! + 0.35 && !missed.includes(q)) {
+        if (gap(q, target) < 0.7 && t > caught! + 0.45 && !missed.includes(q)) {
           if (rand() > 0.55 + o.craft(q.id) * 0.4) { missed.push(q); slowed.set(q, t + 1.2); }
           else if (pull === undefined) { pull = t; puller = q; over = t + 0.8; }
         }
       }
       if (pull === undefined && target.d >= goal) { touchdown = true; over = t + 0.8; }
     } else {
-      steer(rush, qb.d, qb.l, 0.85, true);
+      steer(rush, qb.d + 1.6, qb.l + 1.2, 0.62, true);
       cbs.forEach((q, i) => {
-        const h = history.get(cover[i])!, lag = Math.round((0.16 + o.craft(cover[i].id) * 0.42 - o.craft(q.id) * 0.12) / DT);
+        const h = history.get(cover[i])!, lag = Math.round((0.02 + o.craft(cover[i].id) * 0.4 - o.craft(q.id) * 0.12) / DT);
         const g = h[Math.max(0, h.length - 1 - lag)];
         if (t < snap + 0.6) steer(q, q.d + 0.6, q.l, 0.35); else steer(q, g.d + 0.5, g.l * 0.97, 1, true);
       });
-      if (ballT) steer(fs, target.d + 1, target.l, 0.9, true); else steer(fs, deep ? 15 : 7, 0.5, 0.4, true);
+      if (ballT) steer(fs, target.d + 4, target.l, 0.6, true); else steer(fs, deep ? 15 : 7, 0.5, 0.4, true);
     }
     if (!run && !ballT && t >= throwAt) {
       ballT = t;

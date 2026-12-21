@@ -28,7 +28,7 @@ describe('analysis on the demo season', () => {
   });
   it('hides yard measurements without a mapping or when the camera moved', () => {
     const p = structuredClone(proj), play = p.plays[0];
-    play.mappingId = undefined; expect(playInfo(p, play)).toMatchObject({ mapped: false, players: [], throwAt: undefined });
+    play.mappingId = undefined; const i = playInfo(p, play); expect(i.mapped).toBe(false); expect(i.players).toEqual([]); expect(i.throwAt).toBeUndefined(); expect(i.open).toBeUndefined();
     const q = structuredClone(proj); q.plays[0].cameraMoved = true; expect(playInfo(q, q.plays[0]).mapped).toBe(false);
   });
   it('estimates the line of scrimmage when it is not set', () => {

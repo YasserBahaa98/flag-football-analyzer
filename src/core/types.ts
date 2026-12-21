@@ -8,7 +8,7 @@ export type Field = { length: number; width: number; endzone: number };
 
 export type Player = { id: string; name: string; number: string; side: Side; position?: string };
 
-export type Mapping = { id: string; name: string; points: { img: Pt; field: Pt }[] };
+export type Mapping = { id: string; name: string; points: { img: Pt; field: Pt }[]; ref?: string };
 
 export type Game = {
   id: string; name: string; date: string; opponent: string;

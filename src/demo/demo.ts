@@ -9,8 +9,8 @@ const US: [string, string, string][] = [
 ];
 const THEM = ['12', '1', '8', '21', '4'];
 export const DEMO_CAMS: Cam[] = [
-  { x: 24, y: -24, z: 6, aimX: 24, aimY: 11, fov: 70 },
-  { x: 46, y: -24, z: 6, aimX: 46, aimY: 11, fov: 70 },
+  { x: 24, y: -24, z: 6, aimX: 24, aimY: 22, fov: 70 },
+  { x: 46, y: -24, z: 6, aimX: 46, aimY: 22, fov: 70 },
 ];
 export const demoField = { ...FIELDS.ifaf.field };
 
@@ -52,7 +52,7 @@ export function demoGames(): DemoGame[] {
         if (p.gain >= toGo) down = 1; else if (++down > 4) over = true;
       }
     };
-    drive(true, 1, 7); drive(false, -1, 5); drive(true, 1, 7);
+    drive(true, 1, 7); drive(false, -1, 6); drive(true, 1, 7); drive(false, -1, 5); drive(true, 1, 6);
     return { name: `Demo: Foxes v ${opponent}`, opponent, date, plays, duration: t };
   }));
 }

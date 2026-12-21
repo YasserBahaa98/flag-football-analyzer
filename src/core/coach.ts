@@ -34,7 +34,7 @@ export function playerFocus(proj: Project, infos: PlayInfo[], id: string, s: Pla
 
   const others = mean(team.map((t) => t.sepThrow).filter((v): v is number => v !== undefined));
   const measured = s.routes.filter((q) => q.me.sepThrow !== undefined);
-  if (measured.length >= 4 && s.sepThrow !== undefined && (s.sepThrow < 2.2 || (others !== undefined && s.sepThrow < others * 0.8)))
+  if (measured.length >= 4 && s.sepThrow !== undefined && (s.sepThrow < 2.2 || (others !== undefined && s.sepThrow < Math.min(3.5, others * 0.85))))
     add(1, measured.length, 'Get more open', `The nearest defender was ${f1(s.sepThrow)} yards away on average when the ball was thrown${others ? `. Teammates average ${f1(others)}` : ''}.`,
       [...measured].sort((a, b) => a.me.sepThrow! - b.me.sepThrow!).slice(0, 4).map((q) => q.i.play), DRILLS.release);
 
@@ -53,7 +53,7 @@ export function playerFocus(proj: Project, infos: PlayInfo[], id: string, s: Pla
 
   if (s.passes.length >= 4) {
     const late = s.passes.filter((i) => (i.timeToThrow ?? 0) > 2.8);
-    if (late.length >= 3 || (s.timeToThrow ?? 0) > 2.8) add(0.8, s.passes.length, 'Throw sooner', `Average ${f1(s.timeToThrow!)} seconds from snap to throw, and over 2.8 seconds on ${late.length} passes.`, late.slice(0, 5).map((i) => i.play), DRILLS.quick);
+    if (late.length >= 3 && late.length / s.passes.length >= 0.3) add(0.8, s.passes.length, 'Throw sooner', `Average ${f1(s.timeToThrow!)} seconds from snap to throw, and over 2.8 seconds on ${late.length} passes.`, late.slice(0, 5).map((i) => i.play), DRILLS.quick);
     const better = s.passes.filter((i) => betterOption(i));
     if (better.length >= 2) add(0.7 + better.length / s.passes.length, s.passes.length, 'Look for the open player', `On ${better.length} of ${s.passes.length} passes a teammate had at least 2.5 yards more room than the target.`, better.map((i) => i.play), DRILLS.scan);
     if (s.passComplete / s.passes.length < 0.6) add(0.9, s.passes.length, 'Complete more passes', `Completed ${s.passComplete} of ${s.passes.length} (${pc(s.passComplete, s.passes.length)}%).`, s.passes.filter((i) => i.play.result !== 'complete').slice(0, 5).map((i) => i.play), DRILLS.accuracy);
@@ -61,10 +61,11 @@ export function playerFocus(proj: Project, infos: PlayInfo[], id: string, s: Pla
   return out.sort((a, b) => b.weight - a.weight).slice(0, 3);
 }
 
-export function strengths(s: PlayerStats): string[] {
+export function strengths(s: PlayerStats, focus: Focus[] = []): string[] {
+  const weak = new Set(focus.map((f) => f.drill));
   const out: string[] = [];
   if (s.targets.length >= 3 && s.catches.length / s.targets.length >= 0.75) out.push(`Reliable hands: ${s.catches.length} catches from ${s.targets.length} targets.`);
-  if (s.sepThrow !== undefined && s.sepThrow > 3.2 && s.routes.length >= 4) out.push(`Gets open: ${f1(s.sepThrow)} yards of room on average.`);
+  if (s.sepThrow !== undefined && s.sepThrow > 3.5 && s.routes.length >= 4 && !weak.has(DRILLS.release)) out.push(`Gets open: ${f1(s.sepThrow)} yards of room on average.`);
   if (s.yac !== undefined && s.yac > 6 && s.catches.length >= 3) out.push(`Dangerous after the catch: ${f1(s.yac)} extra yards on average.`);
   if (s.pulls.length >= 3 && s.missed.length / (s.pulls.length + s.missed.length) < 0.2) out.push(`Sure flag puller: ${s.pulls.length} pulls, ${s.missed.length} missed.`);
   if (s.passes.length >= 6 && s.passComplete / s.passes.length >= 0.65) out.push(`Accurate: ${s.passComplete} of ${s.passes.length} passes completed.`);
@@ -98,7 +99,8 @@ export function practicePlan(proj: Project, infos: PlayInfo[], minutes: number):
   const want = new Map<Drill, { weight: number; reasons: string[]; players: Set<string> }>();
   const push = (f: Focus, who?: string) => {
     const w = want.get(f.drill) ?? { weight: 0, reasons: [], players: new Set<string>() };
-    w.weight += f.weight; if (who) { w.players.add(who); } else w.reasons.push(`${f.title}. ${f.why}`);
+    w.weight += f.weight; if (who) w.players.add(who);
+    w.reasons.push(who ? `${f.title}. ${who}: ${f.why.charAt(0).toLowerCase()}${f.why.slice(1)}` : `${f.title}. ${f.why}`);
     want.set(f.drill, w);
   };
   teamFocus(proj, infos).forEach((f) => push(f));
@@ -107,7 +109,7 @@ export function practicePlan(proj: Project, infos: PlayInfo[], minutes: number):
   for (const [drill, w] of [...want].sort((a, b) => b[1].weight - a[1].weight)) {
     if (drill.minutes > left) continue;
     left -= drill.minutes;
-    blocks.push({ minutes: drill.minutes, name: drill.name, how: drill.how, reason: w.reasons[0] ?? 'Comes up in these players\' focus areas.', players: [...w.players] });
+    blocks.push({ minutes: drill.minutes, name: drill.name, how: drill.how, reason: w.reasons[0], players: [...w.players] });
   }
   if (left >= 5) final.minutes += left;
   return [...blocks, final];
