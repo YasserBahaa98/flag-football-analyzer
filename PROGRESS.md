@@ -6,7 +6,7 @@ Guided start and demo season, film room, field mapping, AI and hand tracking, ca
 ## Added after v1
 Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "What if?": pause, drag players, choose the ball, play it, go back. Published on GitHub Pages. Real video and replay side by side on one clock.
 
-**Milestone:** commit `06c95fc` is the version before smooth running lines. The smoothing is one separate commit after it, so it can be undone alone with `git revert`.
+**Milestone:** commit `c4b9cfc` is the version before smooth running lines. The smoothing is one separate commit after it, so it can be undone alone with `git revert`.
 
 Checked: 36 unit tests, 37 browser checks from opening a video to a player report, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
 
