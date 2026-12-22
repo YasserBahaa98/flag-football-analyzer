@@ -31,6 +31,9 @@
 - **Edited videos have their own rule for snaps.** A shot often starts at the snap, so there is no standing still to compare with. The app follows the background from look to look; where nothing matches and the camera is then steady, a new shot starts. One look can count at most 12 runners, because a fade between shots once looked like 34 and hid the real plays.
 - **Not done, because it could lose plays:** looking less often, smaller pictures, or skipping the AI where little moves.
 
+- **Position maths runs on up to 8 cores**, half of those the computer has. On the first real graphics card it was the slowest part: 148 of 150 seconds of the search on one core. Each look and each stretch goes to whichever helper is free, and results are put back in order, so the answer does not depend on who finished first.
+- **The graphics card replays a recording.** The library worked out some 650 steps again for every pair of pictures and waited for the card five times. Four values in the half-size file that never depend on the picture are now written into it, so all steps stay on the card and can be recorded once. At the start the usual way, and recordings for 2 and 4 pictures, look at test pictures; the fastest one with the right answers is used. If the card ever fails, the app starts afresh without a recording.
+
 ## Tried and dropped
 
 - An early Python tracking script. Its published result was wrong: the test clip had a cut between two camera shots in the middle, so tracks could not have survived it.
@@ -66,7 +69,13 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **Reading the play.** The snap is when people start running. The defence stands beyond the ball, so the teams can be split by where they line up even when the shirts look alike. The quarterback stands still behind the centre; when a second player fits as well the play says it is unsure, and when the snap was not filmed nobody is named. People who stand still out wide, and people whose clothes have a hue nobody else has, are taken as coaches and referees.
 
-**It says what it does not know.** Every automatic play lists its doubts. The yard line cannot be known without a marked flag field, so plays are placed at midfield. Throw, catch and result are left to the coach.
+**It says what it does not know.** Every automatic play lists its doubts. Throw, catch and result are left to the coach.
+
+**Where on the pitch.** Both sidelines are 25 yards apart and the yard lines 5, which fits the paint in only a few ways. The exact yard line is named only where a sideline is seen to stop at an end line. Cameras mostly stand still between plays, so what one play shows holds for the others. Without paint, all plays together must fit on the pitch. A play is only ever moved as a whole, never turned or bent, and someone who steps out stays out.
+
+**Teams by shirt.** Red and navy are about equally dark, so comparing brightness split the teams wrongly. Colour now counts for more than brightness, and each team gets its best five by shirt and side of the line.
+
+**The ball is shown only while there is something to go by.** It flies from the centre to the quarterback and is hidden after 2.5 seconds unless a throw, catch or run is marked. It used to stay with the quarterback while others were running with it.
 
 **A second copy of the video is opened for the work**, so the one on screen stays free to use.
 

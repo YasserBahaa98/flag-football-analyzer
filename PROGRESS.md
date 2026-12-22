@@ -14,18 +14,19 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Speed and graphics card repair:** see DECISIONS.md. A speed report after each run. Games are named after their video file, with a date only if the file name holds one, and both can be changed.
 
-Checked: 67 unit tests, 41 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
+Checked: 93 unit tests, 43 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
 
 ## Not tested
-Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, graphics card mode since its repair, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
+Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, the recorded way of running on a real graphics card, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
 
 ## Next, in order
 1. Run it on the team's own video, and on a second lined game. The rules were set on one game, so this is the real test.
-2. Get a speed report from a computer with a graphics card, and from a full game.
-3. Check yards against 5 or more cones at measured spots.
-4. Watch a coach use it without help, and fix where they get stuck.
-5. Build a play by hand, by dragging players on an empty field. The owner asked to be reminded of this later.
-6. Low, shaky video without lines: players are missed and the direction is often a guess.
+2. Get a new speed report from the computer with a graphics card, and one from a full game.
+3. Find the ball in the video. The AI in use can see it: in 53 pictures where it was clearly visible, it found it in three out of four, with about one wrong spot per picture. That could give the exact snap and some throws and catches.
+4. Check yards against 5 or more cones at measured spots.
+5. Watch a coach use it without help, and fix where they get stuck.
+6. Build a play by hand, by dragging players on an empty field. The owner asked to be reminded of this later.
+7. Low, shaky video without lines: players are missed and the direction is often a guess.
 
 ## Resuming work
 `npm install && npm run build && npm test && npm run e2e`. Real footage and model files are never committed.

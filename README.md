@@ -74,17 +74,17 @@ These are middle values: half the errors are bigger. The top speed on a single p
 
 The rules were adjusted on this same game, so expect worse on yours. Low, shaky video without lines works poorly: players are missed and the direction is often a guess. In an edited highlights video of a world championship game, all 24 plays in the first 280 seconds became replays, with 6 to 10 of the 10 players followed. The snap was within about a second of the time judged by eye. The search was adjusted on that same part. On two more minutes that were not used for adjusting, all 9 plays fully or mostly shown became replays, with nothing wrongly added.
 
-**Speed.** Measured on a 4-core computer without a graphics card, on 30 seconds of edited highlights that are nearly all play: 281 seconds, down from 439 before the last speed work. (The search now finds more plays in such videos, so building them all takes longer.) Reading the video, which used to hold back computers with a graphics card, is about 8 times faster. The gain on a real graphics card has not been measured yet. After each run, open **Speed report** under the result to see how long every step took, and download it to share. It holds times, computer type and counts, never video, pictures or names.
+**Speed.** On a computer with an RTX 4060 graphics card and 20 cores, a 9:27 game took 9:34 and gave 46 replays. After that the position maths was made 3 to 4.5 times faster and spread over up to 8 cores, and the graphics card got a faster way of running that is only used where it proves itself; the new time has not been measured yet. Measured on a 4-core computer without a graphics card, on 30 seconds of edited highlights that are nearly all play: 281 seconds, down from 439 before the last speed work. (The search now finds more plays in such videos, so building them all takes longer.) Reading the video, which used to hold back computers with a graphics card, is about 8 times faster.  After each run, open **Speed report** under the result to see how long every step took, and download it to share. It holds times, computer type and counts, never video, pictures or names.
 
 **Graphics cards.** Before using a graphics card, the app looks at a test picture with known people in it. If the answer is wrong, it tries a more precise version of the AI, and then the processor.
 
 ### Other limits
 
-- The yard line is not known, so automatic plays are placed at midfield.
-- The ball is not tracked. Its path is drawn from the throw and catch you mark.
+- The place on the pitch comes from painted sidelines, yard lines and end lines. Where they do not show, it is worked out from the other plays, or is a guess, and the play says so.
+- The ball is not tracked. After the snap it is shown with the quarterback for 2.5 seconds and then hidden. In the replay, click a player under **The ball** to say who caught it or ran with it.
 - Room and "who was open" need at least as many defenders followed as receivers.
 - Body technique, such as throwing motion or footwork, is not analysed.
-- Tested in Chrome's engine on Linux only. Not tested: Safari, Firefox, Windows, Mac, graphics card mode since its repair (see DECISIONS.md), iPhone HEVC video, a full-length game file, or phone video of a small flag field.
+- Tested in Chrome's engine on Linux only. The graphics card mode has run on one Windows computer in Chrome. Not tested: Safari, Firefox, Mac, iPhone HEVC video, a full-length game file, or phone video of a small flag field.
 
 ## Putting it online for free
 
