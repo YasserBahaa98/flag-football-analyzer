@@ -23,6 +23,13 @@
 1. **Practice plan builder.** Analysis only helps if it changes training. It turns the film's findings into a timed session with drills and names, ready to print.
 2. **Who was open at the throw?** Quarterback decisions decide many flag plays and are hard to see from the sideline. This shows every receiver's space at the moment of the throw.
 
+## Graphics card repair and speed
+
+- **The half-precision AI file was broken on graphics cards.** One layer squares its numbers and reaches about 450,000, but half precision stops at 65,504. The result became infinity and most people vanished: 101 of 285 found on 11 moments of a real match. Processor tests never showed it, because processors use wider numbers. The app now divides that one layer's weights by 16 after the download. The next step evens out the size of the numbers, so the answers stay the same: 537 of 538 people on 22 moments. This was checked by imitating half precision, not on a real card, so each engine must also pass a test picture before it is used.
+- **Video is read straight through** with WebCodecs (Mediabunny, MPL-2.0) instead of jumping to every picture. Before using it, the app compares three pictures with the normal player. If they differ or the format is not supported, it jumps as before.
+- **Reading, AI and maths run at the same time.** Graphics cards take both halves of a picture together. The 8-bit processor version adjusts itself to each picture, so it must take one at a time; two copies with half the cores each are used instead.
+- **Not done, because it could lose plays:** looking less often, smaller pictures, or skipping the AI where little moves.
+
 ## Tried and dropped
 
 - An early Python tracking script. Its published result was wrong: the test clip had a cut between two camera shots in the middle, so tracks could not have survived it.

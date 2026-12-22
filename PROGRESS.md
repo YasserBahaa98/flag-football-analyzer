@@ -12,14 +12,16 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Milestone:** commit `c4b9cfc` is the version before smooth running lines. The smoothing is one separate commit after it, so it can be undone alone with `git revert`.
 
-Checked: 47 unit tests, 40 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
+**Speed and graphics card repair:** see DECISIONS.md. A speed report after each run. Games are named after their video file, with a date only if the file name holds one, and both can be changed.
+
+Checked: 65 unit tests, 41 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
 
 ## Not tested
-Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, graphics card mode, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
+Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, graphics card mode since its repair, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
 
 ## Next, in order
 1. Run it on the team's own video, and on a second lined game. The rules were set on one game, so this is the real test.
-2. Time it on a computer with a graphics card, and on a full game.
+2. Get a speed report from a computer with a graphics card, and from a full game.
 3. Check yards against 5 or more cones at measured spots.
 4. Watch a coach use it without help, and fix where they get stuck.
 5. Build a play by hand, by dragging players on an empty field. The owner asked to be reminded of this later.

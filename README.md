@@ -74,7 +74,9 @@ These are middle values: half the errors are bigger. The top speed on a single p
 
 The rules were adjusted on this same game, so expect worse on yours. Low, shaky video without lines works poorly: players are missed and the direction is often a guess. Edited television highlights mostly give no replay.
 
-**Speed.** On a computer without a usable graphics card, a 46-second clip took 7 to 11 minutes while other work was running, so a full game could take many hours. A graphics card should be much faster, but that has not been measured.
+**Speed.** Measured on a 4-core computer without a graphics card, on 30 seconds of edited highlights that are nearly all play: 281 seconds, down from 439 before the last speed work. Reading the video, which used to hold back computers with a graphics card, is about 8 times faster. The gain on a real graphics card has not been measured yet. After each run, open **Speed report** under the result to see how long every step took, and download it to share. It holds times, computer type and counts, never video, pictures or names.
+
+**Graphics cards.** Before using a graphics card, the app looks at a test picture with known people in it. If the answer is wrong, it tries a more precise version of the AI, and then the processor.
 
 ### Other limits
 
@@ -82,7 +84,7 @@ The rules were adjusted on this same game, so expect worse on yours. Low, shaky 
 - The ball is not tracked. Its path is drawn from the throw and catch you mark.
 - Room and "who was open" need at least as many defenders followed as receivers.
 - Body technique, such as throwing motion or footwork, is not analysed.
-- Tested in Chrome's engine on Linux only. Not tested: Safari, Firefox, Windows, Mac, graphics card mode, iPhone HEVC video, a full-length game file, or phone video of a small flag field.
+- Tested in Chrome's engine on Linux only. Not tested: Safari, Firefox, Windows, Mac, graphics card mode since its repair (see DECISIONS.md), iPhone HEVC video, a full-length game file, or phone video of a small flag field.
 
 ## Putting it online for free
 

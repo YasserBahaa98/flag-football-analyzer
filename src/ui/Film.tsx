@@ -7,6 +7,7 @@ import { clock, Jersey, Modal, outcome, playNumber, playTitle, Seg, who } from '
 import { Thumb } from './charts';
 import { Icon, PlayIcon } from './icons';
 import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, useJob } from './auto';
+import { gameFromFile, NEW_GAME, oldAutoName } from '../core/name';
 import { viewMap } from '../core/view';
 import { canUndo, edit, editPlay, go, href, undo, useStore } from './store';
 import { setSource, step, still, useSource, useTime, VideoSource, type Source } from './source';
@@ -30,14 +31,14 @@ export function spot(t: Track, time: number): Pt | null {
 export function Film({ q }: { q: URLSearchParams }) {
   const proj = useStore();
   const game = proj.games.find((g) => g.id === q.get('game')) ?? proj.games.find((g) => g.id === proj.plays.find((p) => p.id === q.get('play'))?.gameId) ?? proj.games[proj.games.length - 1];
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(false), [renaming, setRenaming] = useState(false);
   if (!game) return <><div class="top"><h1>Film room</h1></div><div class="stack" style="max-width:760px"><DropVideo /><p class="muted">Rather set up the game first? <button class="link" onClick={() => setAdding(true)}>Add a game</button>, then choose its video.</p></div>{adding && <GameForm onClose={() => setAdding(false)} />}</>;
   return (
     <>
       <div class="top"><h1>Film room</h1><div class="row">
         <label class="row small muted">Game <select class="in" style="width:auto;max-width:320px" value={game.id} onChange={(e) => go('film', { game: e.currentTarget.value })}>{proj.games.map((g) => <option value={g.id} key={g.id}>{g.name}</option>)}</select></label>
-        <button class="btn" onClick={() => setAdding(true)}><Icon n="plus" />Add a game</button></div></div>
-      {adding && <GameForm onClose={() => setAdding(false)} />}
+        <button class="btn sq" aria-label="Change the game's name or date" title="Change the game's name or date" onClick={() => setRenaming(true)}><Icon n="edit" s={18} /></button><button class="btn" onClick={() => setAdding(true)}><Icon n="plus" />Add a game</button></div></div>
+      {adding && <GameForm onClose={() => setAdding(false)} />}{renaming && <GameForm game={game} onClose={() => setRenaming(false)} />}
       <Room key={game.id} proj={proj} game={game} playId={q.get('play') ?? undefined} at={q.get('t')} startTab={q.get('step') as Tab | null} />
     </>
   );
@@ -48,27 +49,28 @@ let waiting: { game: string; file: File } | null = null;
 /** One step from a video file to a new game. */
 export function DropVideo() {
   const [over, setOver] = useState(false), input = useRef<HTMLInputElement>(null);
-  const take = (file?: File) => { if (!file) return; const id = uid(), date = new Date(file.lastModified || Date.now()).toISOString().slice(0, 10); waiting = { game: id, file }; edit((p) => { p.games.push({ id, name: `Game on ${date}`, date, opponent: '', mappings: [] }); }); go('film', { game: id }); };
+  const take = (file?: File) => { if (!file) return; const id = uid(); waiting = { game: id, file }; edit((p) => { p.games.push({ id, ...gameFromFile(file.name), opponent: '', mappings: [] }); }); go('film', { game: id }); };
   return <div class={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer?.files[0]); }}>
     <Icon n="upload" s={40} /><h2>Drop your game video here</h2><p class="muted">The app finds the plays, follows the players and builds a 3D replay of each one. The video stays on this computer.</p>
     <input ref={input} type="file" accept="video/*,.mp4,.mov,.m4v,.webm" class="sr" aria-label="Choose a game video" onChange={(e) => take(e.currentTarget.files?.[0])} /><button class="btn go big" onClick={() => input.current?.click()}>Choose a video</button></div>;
 }
 
-function GameForm({ onClose }: { onClose: () => void }) {
-  const [opponent, setOpponent] = useState(''), [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  return <Modal title="Add a game" onClose={onClose}><form class="stack" onSubmit={(e) => {
-    e.preventDefault(); const id = uid();
-    edit((p) => { p.games.push({ id, name: opponent ? `v ${opponent}` : `Game on ${date}`, date, opponent, mappings: [] }); }); onClose(); go('film', { game: id });
+function GameForm({ game, onClose }: { game?: Game; onClose: () => void }) {
+  const [name, setName] = useState(game?.name ?? ''), [date, setDate] = useState(game?.date ?? '');
+  return <Modal title={game ? 'Name and date' : 'Add a game'} onClose={onClose}><form class="stack" onSubmit={(e) => {
+    e.preventDefault(); const n = name.trim();
+    if (game) { edit((p) => { const g = p.games.find((q) => q.id === game.id)!; g.name = n || g.name; g.date = date; }); return onClose(); }
+    const id = uid(); edit((p) => { p.games.push({ id, name: n || NEW_GAME, date, opponent: /^vs?\.? +(.+)/i.exec(n)?.[1] ?? '', mappings: [] }); }); onClose(); go('film', { game: id });
   }}>
-    <label class="f">Opponent, or "Practice"<input value={opponent} onInput={(e) => setOpponent(e.currentTarget.value)} autofocus /></label>
-    <label class="f">Date<input type="date" value={date} onInput={(e) => setDate(e.currentTarget.value)} required /></label>
-    <div class="row"><button class="btn go">Add game</button><button type="button" class="btn" onClick={onClose}>Cancel</button></div>
+    <label class="f">{game ? 'Name' : 'Name, such as "v Comets". Leave it empty to use the name of the video'}<input value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus /></label>
+    <label class="f">Day it was played (optional)<input type="date" value={date} onInput={(e) => setDate(e.currentTarget.value)} /></label>
+    <div class="row"><button class="btn go">{game ? 'Save' : 'Add game'}</button><button type="button" class="btn" onClick={onClose}>Cancel</button></div>
   </form></Modal>;
 }
 
 export function OpenVideo({ game }: { game: Game }) {
   const [state, setState] = useState<'idle' | 'opening' | 'bad'>('idle'), [other, setOther] = useState<{ s: VideoSource; name: string } | null>(null), input = useRef<HTMLInputElement>(null), [auto, setAuto] = useState(true), proj = useStore(), fresh = !game.video && !proj.plays.some((p) => p.gameId === game.id);
-  const use = (s: VideoSource, name: string) => { if (fresh && auto) void startAuto(game, s); edit((p) => { p.games.find((g) => g.id === game.id)!.video = { name, duration: s.duration, aspect: s.aspect }; }); setSource(game.id, s); };
+  const use = (s: VideoSource, name: string) => { if (fresh && auto) void startAuto(game, s); edit((p) => { const g = p.games.find((q) => q.id === game.id)!; g.video = { name, duration: s.duration, aspect: s.aspect }; if (oldAutoName(g.name)) { const f = gameFromFile(name); g.name = f.name; g.date ||= f.date; } }); setSource(game.id, s); };
   const open = async (file?: File) => {
     if (!file) return;
     setState('opening');

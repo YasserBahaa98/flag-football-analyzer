@@ -3,41 +3,72 @@ import { onField, type FieldMap } from '../core/homography';
 import { colorGap, Tracker, twoTeams, type Det } from '../core/tracker';
 import { uid, type Field, type Play, type Side, type Track } from '../core/types';
 import type { Source } from '../ui/source';
-import type { Box, WorkerReply, WorkerRequest } from './worker';
+import { SIZE, type Person } from './boxes';
+import type { Engine, ModelUrls, WorkerReply, WorkerRequest } from './worker';
 
 const HUB = 'https://huggingface.co/onnx-community/rfdetr_small-ONNX/resolve/main/onnx/';
 const local = import.meta.env.VITE_MODEL_URL as string | undefined;
-export const MODEL_URLS = { cpu: local ?? `${HUB}model_quantized.onnx`, gpu: local ?? `${HUB}model_fp16.onnx` };
+/** Half: for most graphics cards. Full: for graphics cards without half precision. */
+export const MODEL_URLS: ModelUrls = { cpu: local ?? `${HUB}model_quantized.onnx`, half: `${HUB}model_fp16.onnx`, full: `${HUB}model.onnx` };
 
-let worker: Worker | null = null;
-let engine: { engine: 'gpu' | 'cpu'; threads: number } | null = null;
+type Hand = { w: Worker; busy: number };
+let hands: Hand[] = [], engine: Engine | null = null, starting: Promise<void> | null = null, next = 1;
+type Wait = { ok: (r: Extract<WorkerReply, { type: 'people' }>) => void; no: (e: Error) => void };
+const waits = new Map<number, Wait>(), hears = new Set<(p: Progress) => void>();
 export const getEngine = () => engine;
 
 export type Progress = { stage: 'model' | 'frames'; done: number; total: number; left?: number };
 
-function ask(w: Worker, msg: WorkerRequest, transfer: Transferable[], signal: AbortSignal, onProgress?: (p: Extract<WorkerReply, { type: 'progress' }>) => void) {
-  return new Promise<WorkerReply>((ok, no) => {
-    const stop = () => { w.terminate(); worker = null; engine = null; no(new DOMException('Stopped', 'AbortError')); };
-    if (signal.aborted) return stop();
-    signal.addEventListener('abort', stop, { once: true });
-    const end = (f: () => void) => { signal.removeEventListener('abort', stop); f(); };
-    w.onerror = (e) => end(() => { worker = null; engine = null; no(new Error(e.message || 'AI tracking could not start in this browser')); });
+function drop(e: Error) { hands.forEach((h) => h.w.terminate()); hands = []; engine = null; starting = null; const l = [...waits.values()]; waits.clear(); l.forEach((w) => w.no(e)); }
+const stopped = () => new DOMException('Stopped', 'AbortError');
+
+/** Starts one AI. The first one that fails takes everything down; a helper that fails is only left out. */
+function hire(helper: boolean): Promise<Engine> {
+  return new Promise((ok, no) => {
+    const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), hand: Hand = { w, busy: 0 }, key = helper ? -1 : 0; let up = false; if (!helper) hands = [hand];
+    const fail = (e: Error) => { waits.delete(key); no(e); if (helper && !up) w.terminate(); else if (hands.includes(hand)) drop(e); };
+    waits.set(key, { ok: () => undefined, no });
+    w.onerror = (e) => fail(new Error(e.message || 'AI tracking could not start in this browser'));
     w.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
-      if (data.type === 'progress') onProgress?.(data);
-      else if (data.type === 'error') end(() => no(new Error(data.message)));
-      else end(() => ok(data));
+      if (data.type === 'progress') { if (!helper) hears.forEach((h) => h({ stage: 'model', done: data.loaded, total: data.total })); }
+      else if (data.type === 'ready') { const { type, ...e } = data; up = true; waits.delete(key); if (helper) { if (!hands.length) return w.terminate(); hands.push(hand); } ok(e); }
+      else if (data.type === 'error' && data.id === undefined) fail(new Error(data.message));
+      else { const q = waits.get(data.id!); waits.delete(data.id!); if (data.type === 'error') q?.no(new Error(data.message)); else q?.ok(data); }
     };
-    w.postMessage(msg, transfer);
+    w.postMessage({ type: 'load', modelUrls: MODEL_URLS, forceCpu: helper } satisfies WorkerRequest);
   });
 }
 
-export async function ready(signal: AbortSignal, onProgress: (p: Progress) => void) {
-  if (worker && engine) return worker;
-  worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-  const r = await ask(worker, { type: 'load', modelUrls: MODEL_URLS }, [], signal, (p) => onProgress({ stage: 'model', done: p.loaded, total: p.total }));
-  if (r.type === 'ready') engine = { engine: r.engine, threads: r.threads };
-  return worker;
+/** Loads the AI once. Stopping while it loads, or while it looks at a picture, shuts it down. */
+export async function ready(signal: AbortSignal, onProgress: (p: Progress) => void): Promise<void> {
+  if (signal.aborted) throw stopped(); if (hands.length && engine) return;
+  hears.add(onProgress);
+  starting ??= (async () => {
+    const e = await hire(false);
+    // The second one uses the file the first one has just stored. Without it, the first one still does all the work.
+    if (e.copies > 1) await hire(true).catch(() => { e.copies = 1; }); if (!hands.length) throw stopped();
+    engine = e;
+  })();
+  const quit = () => drop(stopped()); signal.addEventListener('abort', quit, { once: true });
+  try { await starting; } finally { signal.removeEventListener('abort', quit); hears.delete(onProgress); }
 }
+
+/** People in some 512 x 512 pictures, in fractions of each picture. Several calls may wait at once. */
+export async function lookAt(pictures: ArrayBuffer[], signal: AbortSignal): Promise<{ people: Person[][]; ms: number }> {
+  if (!hands.length || signal.aborted) throw stopped();
+  // The graphics card takes the pictures together; side by side, each AI takes one at a time.
+  const parts = hands.length > 1 ? pictures.map((p) => [p]) : [pictures], quit = () => drop(stopped()); signal.addEventListener('abort', quit, { once: true });
+  try {
+    const out = await Promise.all(parts.map((part) => new Promise<Extract<WorkerReply, { type: 'people' }>>((ok, no) => {
+      const id = next++, hand = hands.reduce((a, b) => (b.busy < a.busy ? b : a)); hand.busy += part.length;
+      waits.set(id, { ok: (r) => { hand.busy -= part.length; ok(r); }, no: (e) => { hand.busy -= part.length; no(e); } }); hand.w.postMessage({ type: 'detect', id, pictures: part, threshold: 0.2 } satisfies WorkerRequest, part);
+    })));
+    return { people: out.flatMap((r) => r.people), ms: out.reduce((a, r) => a + r.ms, 0) };
+  } finally { signal.removeEventListener('abort', quit); }
+}
+export type Crop = { x: number; y: number; w: number; h: number };
+/** From fractions of a crop to fractions of the whole picture. */
+export const place = (c: Crop, people: Person[]): Det[] => people.map((b) => ({ x: c.x + b.x * c.w, y: c.y + b.y * c.h, w: b.w * c.w, h: b.h * c.h, score: b.score, color: b.color }));
 
 export function grayFrame(s: Source): Gray {
   const c = new OffscreenCanvas(CHECK_W, CHECK_H).getContext('2d', { willReadFrequently: true })!;
@@ -80,24 +111,6 @@ export function fieldCrop(map: FieldMap | null, f: Field): { x: number; y: numbe
   return x1 - x0 < 0.3 || y1 - y0 < 0.15 ? all : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-export function shirt(px: Uint8ClampedArray, b: Box): [number, number, number] {
-  const s = [0, 0, 0]; let n = 0;
-  for (let fy = 0.2; fy <= 0.42; fy += 0.04) for (let fx = 0.32; fx <= 0.68; fx += 0.06) {
-    const x = Math.round((b.x + b.w * fx) * 512), y = Math.round((b.y + b.h * fy) * 512), i = (y * 512 + x) * 4;
-    if (x < 0 || y < 0 || x > 511 || y > 511) continue;
-    s[0] += px[i]; s[1] += px[i + 1]; s[2] += px[i + 2]; n++;
-  }
-  return n ? [s[0] / n, s[1] / n, s[2] / n] : [128, 128, 128];
-}
-
-/** People in one part of the picture, in fractions of the whole picture. */
-export async function peopleIn(s: Source, crop: { x: number; y: number; w: number; h: number }, ctx: OffscreenCanvasRenderingContext2D, signal: AbortSignal): Promise<Det[]> {
-  const w = await ready(signal, () => undefined), [vw, vh] = s.size();
-  ctx.drawImage(s.frame(), crop.x * vw, crop.y * vh, crop.w * vw, crop.h * vh, 0, 0, 512, 512);
-  const img = ctx.getImageData(0, 0, 512, 512), copy = img.data.slice().buffer, r = await ask(w, { type: 'detect', id: 0, pixels: copy, threshold: 0.2 }, [copy], signal);
-  return r.type === 'boxes' ? r.boxes.map((b) => ({ x: crop.x + b.x * crop.w, y: crop.y + b.y * crop.h, w: b.w * crop.w, h: b.h * crop.h, score: b.score, color: shirt(img.data, b) })) : [];
-}
-
 export type Shirts = { us?: [number, number, number]; them?: [number, number, number] };
 
 export async function suggestTracks(o: {
@@ -105,19 +118,17 @@ export async function suggestTracks(o: {
 }): Promise<{ tracks: Track[]; seen: number; dropped: number; msPerFrame: number }> {
   const { source: s, play, map } = o;
   s.pause();
-  const back = s.time, w = await ready(o.signal, o.onProgress);
+  const back = s.time; await ready(o.signal, o.onProgress);
   const hz = engine?.engine === 'gpu' ? 12 : 8, n = Math.max(2, Math.ceil((play.end - play.start) * hz));
   const crop = fieldCrop(map, o.field), [vw, vh] = s.size();
-  const ctx = new OffscreenCanvas(512, 512).getContext('2d', { willReadFrequently: true })!;
+  const ctx = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })!;
   const tracker = new Tracker(s.aspect), began = performance.now();
   for (let i = 0; i < n; i++) {
     const t = play.start + i / hz;
     await s.seek(t);
-    ctx.drawImage(s.frame(), crop.x * vw, crop.y * vh, crop.w * vw, crop.h * vh, 0, 0, 512, 512);
-    const img = ctx.getImageData(0, 0, 512, 512), copy = img.data.slice().buffer;
-    const r = await ask(w, { type: 'detect', id: i, pixels: copy, threshold: 0.2 }, [copy], o.signal);
-    if (r.type !== 'boxes') continue;
-    const dets: Det[] = r.boxes.map((b) => ({ x: crop.x + b.x * crop.w, y: crop.y + b.y * crop.h, w: b.w * crop.w, h: b.h * crop.h, score: b.score, color: shirt(img.data, b) }))
+    ctx.drawImage(s.frame(), crop.x * vw, crop.y * vh, crop.w * vw, crop.h * vh, 0, 0, SIZE, SIZE);
+    const r = await lookAt([ctx.getImageData(0, 0, SIZE, SIZE).data.buffer], o.signal);
+    const dets = place(crop, r.people[0])
       .filter((d) => !map || onField(map.toField({ x: d.x + d.w / 2, y: d.y + d.h }), o.field, 2.5));
     tracker.update(t, dets);
     const el = performance.now() - began;

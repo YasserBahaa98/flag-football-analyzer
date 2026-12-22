@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { invalidate } from '../core/analyze';
+import { gameFromFile, oldAutoName } from '../core/name';
 import { emptyProject, type Play, type Project } from '../core/types';
 import { demoProject } from '../demo/demo';
 
@@ -66,6 +67,7 @@ export async function openProject(id: 'team' | 'demo') {
   await flush();
   const saved = await read(id).catch(() => undefined);
   project = saved ?? (id === 'demo' ? demoProject() : emptyProject());
+  project.games.forEach((g) => { if (g.video && oldAutoName(g.name)) g.name = gameFromFile(g.video.name).name; });
   localStorage.setItem('ffa-open', id);
   saveState = 'saved'; undoStack.length = 0; invalidate(); notify();
 }
