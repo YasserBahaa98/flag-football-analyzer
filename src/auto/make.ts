@@ -37,13 +37,13 @@ export class Shot {
     if (!r) return { why: 'people' };
     if (!opt.trust && (r.reach < 3 || (r.burst ? r.burst < 2.2 || r.pace < 3 : r.pace < 4.2))) return { why: 'calm' };
     const dir: 1 | -1 = r.down.x >= 0 ? 1 : -1, start = Math.max(t0, r.snap - 2), end = Math.min(t1, r.end + 0.7), n = (v: number, d = 5) => Number(v.toFixed(d)), doubts: Doubt[] = [];
-    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!grid) doubts.push('yards'); if (r.actors.length < opt.size * 2) doubts.push('people');
+    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!grid) doubts.push('yards'); if (!r.sure.people) doubts.push('people');
     const view: View = {
       method: grid ? 'lines' : 'people', aspect: this.aspect, height: n(shot.height, 3),
       poses: shot.poses.filter((p) => p.t > start - 0.5 && p.t < end + 0.5).map((p) => ({ t: n(p.t, 3), r: p.r.map((v) => n(v, 6)), f: n(p.f) })),
       from: { x: n(r.ball.x, 3), y: n(r.ball.y, 3) }, at: { x: opt.field.length / 2, y: opt.field.width / 2 }, along: { x: n(r.down.x * dir), y: n(r.down.y * dir) },
     };
-    const tracks = r.actors.map((q, i) => ({ offence: q.team === r.offence, passer: i === r.passer, color: q.path.color?.map((v) => Math.round(v)) as Color | undefined, points: q.path.pts.filter((p) => p.t >= start - 0.3 && p.t <= end + 0.3).map((p) => ({ t: n(p.t, 3), x: n(p.img.x), y: n(p.img.y), by: 'ai' as const })) })).filter((q) => q.points.length > 3);
+    const tracks = r.actors.map((q, i) => ({ offence: q.team === r.offence, passer: i === r.passer, color: q.color?.map((v) => Math.round(v)) as Color | undefined, points: q.path.pts.filter((p) => p.t >= start - 0.3 && p.t <= end + 0.3).map((p) => ({ t: n(p.t, 3), x: n(p.img.x), y: n(p.img.y), by: 'ai' as const })) })).filter((q) => q.points.length > 3);
     return { made: { start: n(start, 3), end: n(end, 3), snap: n(r.snap, 3), dir, view, doubts, tracks, colors: r.sure.teams ? { offence: r.colors[r.offence]!, defence: r.colors[1 - r.offence]! } : undefined } };
   }
 }

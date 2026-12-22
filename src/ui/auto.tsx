@@ -98,7 +98,7 @@ const DOUBT: Record<Doubt, string> = {
   teams: 'Who is on which team. The shirts looked alike, so players were split by where they lined up.',
   way: 'Which way the offence was going. Change it with the arrows below if it is wrong.',
   yards: 'Distances. No yard lines could be read, so they come from how tall people look and can be well off.',
-  people: 'Missing players. Fewer were followed than play on two full teams.',
+  people: 'Players. Someone may be missing, or somebody who is not playing, such as a referee, may be counted.',
 };
 export function AutoNote({ game, play, source }: { game: Game; play: Play; source: Source }) {
   const job = useJob(game.id); if (!play.auto) return null; const d = play.auto.doubts;

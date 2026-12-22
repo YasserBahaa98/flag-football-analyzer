@@ -1,16 +1,15 @@
 // Works out what happened from positions on the ground: when the ball was snapped, who is playing,
 // which way the offence is going, the two teams, and who took the snap.
-import { colorGap } from '../core/tracker';
 import { at, smooth, type Sample } from '../core/motion';
 import type { Pt } from '../core/types';
-import type { Path } from './people';
+import { follows, type Path } from './people';
 
-export type Actor = { path: Path; line: Sample[]; team: 0 | 1; sure: number };
+export type Actor = { path: Path; line: Sample[]; team: 0 | 1; sure: number; color?: [number, number, number] };
 export type Reading = {
   snap: number; end: number; actors: Actor[]; offence: 0 | 1; passer?: number;
   /** Unit vector on the ground pointing the way the offence is going, and the point the ball was snapped from. */
   down: Pt; ball: Pt; colors: ([number, number, number] | undefined)[];
-  sure: { snap: boolean; teams: boolean; way: boolean };
+  sure: { snap: boolean; teams: boolean; way: boolean; people: boolean };
   /** How much faster people move after the snap than before it. A real play starts from a standstill; walking to a huddle does not. */
   burst: number; pace: number; reach: number;
 };
@@ -18,8 +17,18 @@ const med = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.
 const mid = (l: Pt[]): Pt => ({ x: med(l.map((p) => p.x)), y: med(l.map((p) => p.y)) });
 const dot = (a: Pt, b: Pt) => a.x * b.x + a.y * b.y;
 
-/** Difference in hue alone. Grey, black and white all count as the same. */
-const hueGap = (a?: number[], b?: number[]) => { if (!a || !b) return 0; const h = (c: number[]) => { const m = (c[0] + c[1] + c[2]) / 3 || 1; return [(c[0] - c[1]) / m, (c[1] - c[2]) / m]; }, [p, q] = [h(a), h(b)]; return Math.hypot(p[0] - q[0], p[1] - q[1]); };
+/** Difference in hue alone. Grey, black and white all count as the same, and so does a paler version of one colour:
+ *  sleeves and grass behind a small, far-away player water it down. */
+const hueGap = (a?: number[], b?: number[]) => {
+  if (!a || !b) return 0; const h = (c: number[]) => { const m = (c[0] + c[1] + c[2]) / 3 || 1; return [(c[0] - c[1]) / m, (c[1] - c[2]) / m]; }, [p, q] = [h(a), h(b)];
+  const pale = (u: number[], v: number[]) => { const k = Math.min(1, Math.max(0.5, (u[0] * v[0] + u[1] * v[1]) / (v[0] ** 2 + v[1] ** 2 || 1))); return Math.hypot(u[0] - v[0] * k, u[1] - v[1] * k); }; return Math.min(pale(p, q), pale(q, p));
+};
+/** How different two shirts are, on the scale of colorGap. Brightness counts for a third: one shirt gets lighter and darker with
+ *  shade, white sleeves and numbers, while its colour stays. Black against white is still far apart. */
+const shirtGap = (a: number[], b: number[]) => { const l = (a[0] + a[1] + a[2] - b[0] - b[1] - b[2]) / 3; return Math.hypot(...[0, 1, 2].map((k) => a[k] - b[k] - l * (2 / 3))) / 255; };
+
+/** The shirt someone wore around the snap. Later on, two people who cross may swap places in what was followed. */
+const shirtAt = (p: Path, t: number): [number, number, number] | undefined => { const l = p.pts.filter((q) => q.color && q.t > t - 1 && q.t < t + 1.5).map((q) => q.color!); return l.length > 3 ? [med(l.map((c) => c[0])), med(l.map((c) => c[1])), med(l.map((c) => c[2]))] : p.color; };
 
 /** `across` is the direction of the yard lines when paint shows it; `size` is the most players a side. */
 export function readPlay(paths: Path[], from: number, to: number, opt: { across?: number; size: number; width: number; height: number; lens: number }): Reading | null {
@@ -31,39 +40,64 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   const step = 0.1, n = Math.floor((to - from) / step), speeds = all.map((a) => Array.from({ length: n }, (_, i) => at(a.line, from + i * step, 0.05)?.speed ?? 0).map((v) => (v < 1.2 + shaky(a.line[a.line.length >> 1]) * 1.5 ? 0 : v)));
   const runs = speeds.map((s) => s.filter((v) => v > 2.6).length * step), movers = all.map((_, i) => i).filter((i) => runs[i] > 0.5); if (movers.length < 4) return null;
   const busy = Array.from({ length: n }, (_, i) => movers.filter((m) => speeds[m][i] > 2.6).length), smoothBusy = busy.map((_, i) => { const l = busy.slice(Math.max(0, i - 2), i + 3); return l.reduce((a, b) => a + b, 0) / l.length; });
-  // The play is the stretch with the most running around it.
+  // The play is the stretch with the most running in its first three seconds. After a long pass a few people can jog about for longer than the play took.
   const peak = Math.max(...smoothBusy), level = Math.max(2, peak * 0.4); let best = { a: 0, b: 0, s: 0 };
-  for (let i = 0; i < n;) { if (smoothBusy[i] < level) { i++; continue; } let j = i, s = 0, gap = 0; for (; j < n && gap < 8; j++) { if (smoothBusy[j] >= level) { gap = 0; s += smoothBusy[j]; } else gap++; } if (s > best.s) best = { a: i, b: j - gap, s }; i = j + 1; }
+  for (let i = 0; i < n;) { if (smoothBusy[i] < level) { i++; continue; } let j = i, s = 0, gap = 0; for (; j < n && gap < 8; j++) { if (smoothBusy[j] >= level) { gap = 0; if (j - i < 30) s += smoothBusy[j]; } else gap++; } if (s > best.s) best = { a: i, b: j - gap, s }; i = j + 1; }
   // The snap is when that stretch began: walk back to where people were last standing.
   let i = best.a; while (i > 0 && movers.filter((m) => speeds[m][i] > 1.5).length > Math.max(2, movers.length * 0.22)) i--;
   const calm = Array.from({ length: Math.min(8, i) }, (_, k) => smoothBusy[i - 1 - k]).every((v) => v < level * 0.6), snap = from + i * step, end = Math.min(to, from + best.b * step + 0.3), t1 = Math.min(end, snap + 1.8);
   // Centre of the action, then who is close enough to it to be a player.
-  const here = (l: Sample[], t: number) => at(l, t, 0.7), core = movers.map((m) => here(all[m].line, snap + 0.2)).filter((q): q is Sample => !!q); if (core.length < 3) return null; let ball: Pt = mid(core);
+  const here = (l: Sample[], t: number) => at(l, t, 0.7), core = movers.map((m) => here(all[m].line, snap + 0.2)).filter((q): q is Sample => !!q); if (core.length < 3) return null;
+  let ball: Pt = mid(core);
   // Which way? Yard lines tell us the axis; otherwise everyone's first steps do, because receivers and defenders both go downfield.
   const steps = movers.map((m) => { const a = here(all[m].line, snap), b = here(all[m].line, t1); return a && b ? { x: b.x - a.x, y: b.y - a.y } : null; }).filter((q): q is Pt => !!q && Math.hypot(q.x, q.y) > 2);
   let axis: Pt; if (opt.across !== undefined) axis = { x: -Math.sin(opt.across), y: Math.cos(opt.across) };
   else { let c = 0, s = 0; for (const q of steps) { const a = 2 * Math.atan2(q.y, q.x), w = Math.min(6, Math.hypot(q.x, q.y)); c += w * Math.cos(a); s += w * Math.sin(a); } /* a side view means the field usually runs left to right */ const W = steps.reduce((a, q) => a + Math.min(6, Math.hypot(q.x, q.y)), 0); c += 6 + W * 0.7; const a = Math.atan2(s, c) / 2; axis = { x: Math.cos(a), y: Math.sin(a) }; }
   const push = steps.reduce((a, q) => a + Math.sign(dot(q, axis)) * Math.min(5, Math.abs(dot(q, axis))), 0), total = steps.reduce((a, q) => a + Math.min(5, Math.abs(dot(q, axis))), 0), way = push >= 0 ? 1 : -1, down = { x: axis.x * way, y: axis.y * way }, side = { x: -down.y, y: down.x };
-  const cand = all.map((a, k) => { const s = here(a.line, snap + 0.1), p = s && { d: (s.x - ball.x) * down.x + (s.y - ball.y) * down.y, r: (s.x - ball.x) * side.x + (s.y - ball.y) * side.y }; const live = a.line.filter((q) => q.t >= snap - 0.3 && q.t <= end), moved = live.length ? Math.max(...live.map((q) => Math.hypot(q.x - live[0].x, q.y - live[0].y))) : 0, share = live.length * step / Math.max(1, end - snap); return { ...a, k, p, moved, share, noise: s ? shaky(s) : 9 }; })
-    .filter((a) => a.p && Math.abs(a.p.d) < 22 && Math.abs(a.p.r) < opt.width * 0.75 && a.share > 0.3
+  // The camera leaves people behind in a long play. Whoever stood there at the snap and was seen for a while after it took part.
+  const long = Math.max(1, Math.min(4, end - snap));
+  const placed = all.map((a, k) => { const s = here(a.line, snap + 0.1), p = s && { d: (s.x - ball.x) * down.x + (s.y - ball.y) * down.y, r: (s.x - ball.x) * side.x + (s.y - ball.y) * side.y }; const live = a.line.filter((q) => q.t >= snap - 0.3 && q.t <= end), moved = live.length ? Math.max(...live.map((q) => Math.hypot(q.x - live[0].x, q.y - live[0].y))) : 0, share = live.length * step / long; return { ...a, k, p, color: shirtAt(a.path, snap), moved, share, noise: s ? shaky(s) : 9 }; }), cand = placed.filter((a) => a.p && Math.abs(a.p.d) < 22 && Math.abs(a.p.r) < opt.width * 0.75 && a.share > 0.3
     // Someone who hardly moves only counts near the ball: a quarterback or centre. Out wide it is a coach, a referee or a substitute.
     && (a.moved > 3 + a.noise * 1.6 || (a.moved > 1 + a.noise * 1.6 && Math.abs(a.p.r) < 7 && Math.abs(a.p.d) < 9) || (a.share > 0.6 && Math.abs(a.p.r) < 4.5 && a.p.d < 1 && a.p.d > -12)));
   // Referees and coaches wear something few others here do, and rarely run far. Only the hue counts, because shade changes brightness.
-  const alike = (a: (typeof cand)[0]) => cand.filter((b) => b !== a && hueGap(a.path.color, b.path.color) < 0.13).length, odd = new Map(cand.map((a) => [a, cand.length >= 8 && ((alike(a) < 2 && a.moved < 3 + a.noise) || (!alike(a) && a.moved < 9)) ? 1.6 : 0]));
+  const alike = (a: (typeof cand)[0]) => cand.filter((b) => b !== a && hueGap(a.color, b.color) < 0.2).length, odd = new Map(cand.map((a) => [a, cand.length >= 8 && ((alike(a) < 2 && a.moved < 3 + a.noise) || (!alike(a) && a.moved < 9)) ? 1.6 : 0]));
   for (let i = cand.length; i-- > 0 && cand.length > 8;) if (odd.get(cand[i])) cand.splice(i, 1);
   // Too many? Keep those nearest the action who were there throughout. A quarterback may hardly move, so running counts only a little.
-  const worth = (a: (typeof cand)[0]) => Math.min(a.moved - a.noise, 4) * 0.45 + Math.min(1, a.share) * 3 - Math.max(0, Math.hypot(a.p!.d * (a.p!.d < 0 && Math.abs(a.p!.r) < 5 ? 0.35 : 0.75), a.p!.r) - 4) * 0.42 - odd.get(a)!, players = cand.sort((a, b) => worth(b) - worth(a)).slice(0, opt.size * 2); if (players.length < Math.max(6, opt.size)) return null;
+  const worth = (a: (typeof cand)[0]) => Math.min(a.moved - a.noise, 4) * 0.45 + Math.min(1, a.share) * 3 - Math.max(0, Math.hypot(a.p!.d * (a.p!.d < 0 && Math.abs(a.p!.r) < 5 ? 0.35 : 0.75), a.p!.r) - 4) * 0.42 - (odd.get(a) ?? 0); let players = cand.sort((a, b) => worth(b) - worth(a)).slice(0, opt.size * 2); if (players.length < Math.max(6, opt.size)) return null;
   ball = { x: ball.x, y: ball.y };
   // Two teams by shirt colour, unless both wear nearly the same.
-  const cols = players.map((p) => p.path.color ?? [128, 128, 128]); let c0 = cols[0], c1 = cols[0], far = -1; for (const p of cols) for (const q of cols) { const d = colorGap(p, q); if (d > far) { far = d; c0 = p; c1 = q; } }
-  for (let it = 0; it < 12; it++) { const g = cols.map((c) => colorGap(c, c0) <= colorGap(c, c1)), mean = (w: boolean) => { const l = cols.filter((_, i) => g[i] === w); return l.length ? [0, 1, 2].map((k) => l.reduce((a, b) => a + b[k], 0) / l.length) as [number, number, number] : w ? c0 : c1; }; c0 = mean(true); c1 = mean(false); }
-  const count = (w: boolean) => cols.filter((c) => (colorGap(c, c0) <= colorGap(c, c1)) === w).length, apart = colorGap(c0, c1), within = cols.reduce((a, c) => a + Math.min(colorGap(c, c0), colorGap(c, c1)), 0) / cols.length, clear = apart > 0.16 && within < apart * 0.42 && Math.min(count(true), count(false)) >= cols.length * 0.33;
-  const deep = players.map((p) => p.p!.d); let team: (0 | 1)[], cut = 0, sureTeams = clear;
+  // Every pair of players is tried as the two examples to start from, so one odd shirt cannot spoil it.
+  let cols = players.map((p) => p.color ?? [128, 128, 128]), c0 = cols[0], c1 = cols[0], least = Infinity;
+  for (let a = 0; a < cols.length; a++) for (let b = a + 1; b < cols.length; b++) {
+    let p = cols[a], q = cols[b], g: boolean[] = []; for (let it = 0; it < 6; it++) { g = cols.map((c) => shirtGap(c, p) <= shirtGap(c, q)); const mean = (w: boolean, was: typeof p) => { const l = cols.filter((_, i) => g[i] === w); return l.length ? [0, 1, 2].map((k) => l.reduce((s, c) => s + c[k], 0) / l.length) as typeof p : was; }; p = mean(true, p); q = mean(false, q); }
+    const n = g.filter(Boolean).length, off = cols.reduce((s, c) => s + Math.min(shirtGap(c, p), shirtGap(c, q)) ** 2, 0) * (Math.min(n, cols.length - n) < cols.length * 0.33 ? 4 : 1); if (off < least) { least = off; c0 = p; c1 = q; }
+  }
+  const count = (w: boolean) => cols.filter((c) => (shirtGap(c, c0) <= shirtGap(c, c1)) === w).length, apart = shirtGap(c0, c1), within = cols.reduce((a, c) => a + Math.min(shirtGap(c, c0), shirtGap(c, c1)), 0) / cols.length, clear = apart > 0.11 && within < apart * 0.42 && Math.min(count(true), count(false)) >= cols.length * 0.33;
+  let deep = players.map((p) => p.p!.d), team: (0 | 1)[], cut = 0, sureTeams = clear, shirts: (0 | 1)[] = []; const likely = new Map<(typeof cand)[0], number>(); let close = false;
   // Best line of scrimmage: the split along the field that puts even numbers, and the same shirts, on each side.
   const order = [...deep].sort((a, b) => a - b); let bestCut = { s: -1e9, x: 0, agree: 0 };
-  for (let k = 1; k < order.length; k++) { const x = (order[k - 1] + order[k]) / 2, back = deep.filter((d) => d < x).length, even = -Math.abs(back - (order.length - back)) * 0.9, room = Math.min(2.5, order[k] - order[k - 1]); let shirts = 0, agree = 0; if (clear) { const m = players.reduce((a, _, i) => a + ((deep[i] < x) === (colorGap(cols[i], c0) <= colorGap(cols[i], c1)) ? 1 : -1), 0); shirts = Math.abs(m) * 0.9; agree = Math.abs(m) / players.length; } const s = even + room + shirts; if (s > bestCut.s) bestCut = { s, x, agree }; }
+  for (let k = 1; k < order.length; k++) { const x = (order[k - 1] + order[k]) / 2, back = deep.filter((d) => d < x).length, even = -Math.abs(back - (order.length - back)) * 0.9, room = Math.min(2.5, order[k] - order[k - 1]); let same = 0, agree = 0; if (clear) { const m = players.reduce((a, _, i) => a + ((deep[i] < x) === (shirtGap(cols[i], c0) <= shirtGap(cols[i], c1)) ? 1 : -1), 0); same = Math.abs(m) * 0.9; agree = Math.abs(m) / players.length; } const s = even + room + same; if (s > bestCut.s) bestCut = { s, x, agree }; }
   // The defence has to stand beyond the ball, so shirts are only believed when they fit that.
-  cut = bestCut.x; if (clear && bestCut.agree < 0.75) sureTeams = false; if (sureTeams) { team = cols.map((c) => (colorGap(c, c0) <= colorGap(c, c1) ? 0 : 1)); } else team = deep.map((d) => (d < cut ? 0 : 1));
+  cut = bestCut.x; if (clear && bestCut.agree < 0.75) sureTeams = false;
+  // Known shirts tell more: nobody has more than so many players, so a referee makes room for whoever was passed over for standing
+  // still, such as a quarterback or a deep defender. They must stand on their own side of the line and no wider than the play itself.
+  if (sureTeams) {
+    const wears = (c?: number[]) => { if (!c) return undefined; const p = shirtGap(c, c0) ** 2, q = shirtGap(c, c1) ** 2, u = (p - q) / apart ** 2; /* -1 is one shirt, 1 the other */ return Math.abs(u) < 0.25 || Math.min(p, q) > apart ** 2 ? undefined : u < 0; }, wide = players.filter((p) => p.moved > 3 + p.noise).map((p) => p.p!.r), lo = Math.min(...wide), hi = Math.max(...wide);
+    const back = players.reduce((n, _, i) => n + ((deep[i] < cut) === (shirtGap(cols[i], c0) <= shirtGap(cols[i], c1)) ? 1 : -1), 0) > 0;
+    // A washed-out shirt between the two counts for the side they line up on. Being on the wrong side makes a player less likely,
+    // and so does turning up only after the snap: that is often somebody already counted, lost and found again.
+    const past = (a: (typeof placed)[0]) => (back ? 1 : -1) * (wears(a.color) ? 1 : -1) * (a.p!.d - cut), own = new Map(placed.flatMap((a) => (a.p ? [[a, wears(a.color) ?? a.p.d < cut === back] as const] : []))), late = (a: (typeof placed)[0]) => a.path.pts[0].t > snap + 0.2, fits = (a: (typeof placed)[0]) => worth(a) - (late(a) ? 3 : 0) - (wears(a.color) === undefined ? 1 : Math.min(3, Math.max(0, past(a) - 1) * 0.5));
+    const pool = placed.filter((a) => a.p && (cand.includes(a) || (a.share > 0.15 && !late(a) && a.p.r > lo && a.p.r < hi && Math.abs(a.p.d - cut) < 16 && a.p.d < cut === (own.get(a) === back))));
+    players = [true, false].flatMap((w) => pool.filter((a) => own.get(a) === w).sort((a, b) => fits(b) - fits(a)).slice(0, opt.size));
+    // One person lost and found again is still one player.
+    players = players.map((p) => { let q = p; for (;;) { const next = placed.filter((b) => !players.includes(b) && wears(b.color) === wears(p.color) && follows(q.path, b.path)).sort((a, b) => a.path.pts[0].t - b.path.pts[0].t)[0]; if (!next) return q; const path = { ...q.path, pts: [...q.path.pts, ...next.path.pts] }; own.set(q = { ...q, path, line: smooth(path.pts.map((z) => ({ t: z.t, ...z.g }))) }, own.get(p)!); } }); cols = players.map((p) => p.color ?? [128, 128, 128]); deep = players.map((p) => p.p!.d); shirts = players.map((p) => (own.get(p) ? 0 : 1)); players.forEach((p) => likely.set(p, fits(p)));
+    // Somebody left out who fits a team nearly as well as its weakest player? Then the choice between them was a guess.
+    const used = new Set(players.flatMap((p) => p.path.pts)); close = [true, false].some((w) => { const least = Math.min(...players.filter((p) => own.get(p) === w).map(fits)); return placed.some((a) => a.p && own.get(a) === w && a.share > 0.15 && Math.abs(a.p.d - cut) < 16 && Math.abs(a.p.r) < opt.width * 0.75 && !a.path.pts.some((q) => used.has(q)) && fits(a) > least - 1.5); });
+  }
+  else close = cand.length > opt.size * 2 && worth(cand[opt.size * 2]) > worth(cand[opt.size * 2 - 1]) - 1.5;
+  if (sureTeams) team = shirts;
+  // Bunched up at the goal line the two teams overlap. Very clear shirts still tell them apart, but who attacks stays a doubt.
+  else team = clear && within < apart * 0.33 ? cols.map((c) => (shirtGap(c, c0) <= shirtGap(c, c1) ? 0 : 1)) : deep.map((d) => (d < cut ? 0 : 1));
   // The offence starts on the side of the line the play moves away from.
   const start = (g: 0 | 1) => { const l = deep.filter((_, i) => team[i] === g); return l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0; }, offence: 0 | 1 = start(0) <= start(1) ? 0 : 1; if (Math.abs(start(0) - start(1)) < 1.5) sureTeams = false;
   if (players.filter((_, i) => team[i] === 0).length < 2 || players.filter((_, i) => team[i] === 1).length < 2) return null;
@@ -72,16 +106,24 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   const near = off.filter((i) => deep[i] > los - 2.2), r = med(near.map((i) => players[i].p!.r)), behind = (d: number, x: number) => d < los - 1.2 && d > los - 12 && Math.abs(x - r) < 9;
   // Nobody there? Look again for someone standing still right behind the line, who was passed over for hardly moving.
   if (near.length > 1 && players.length < opt.size * 2 && !off.some((i) => behind(deep[i], players[i].p!.r) && !odd.get(players[i]))) {
-    const still = all.map((a, k) => { const s = here(a.line, snap + 0.1); return { ...a, k, s, d: s ? (s.x - ball.x) * down.x + (s.y - ball.y) * down.y : 0, r: s ? (s.x - ball.x) * side.x + (s.y - ball.y) * side.y : 99, share: a.line.filter((q) => q.t >= snap - 0.3 && q.t <= end).length * step / Math.max(1, end - snap) }; })
-      .filter((a) => a.s && a.share > 0.3 && Math.abs(a.r - r) < 5 && behind(a.d, a.r) && !players.some((p) => p.k === a.k) && players.filter((p) => hueGap(p.path.color, a.path.color) < 0.2).length > 1).sort((a, b) => Math.abs(a.r - r) - Math.abs(b.r - r))[0];
-    if (still) { players.push({ path: still.path, line: still.line, k: still.k, p: { d: still.d, r: still.r }, moved: 0, share: still.share, noise: shaky(still.s!) }); deep.push(still.d); team.push(offence); off.push(players.length - 1); odd.set(players[players.length - 1], 0); }
+    const still = all.map((a, k) => { const s = here(a.line, snap + 0.1); return { ...a, k, s, d: s ? (s.x - ball.x) * down.x + (s.y - ball.y) * down.y : 0, r: s ? (s.x - ball.x) * side.x + (s.y - ball.y) * side.y : 99, color: shirtAt(a.path, snap), share: a.line.filter((q) => q.t >= snap - 0.3 && q.t <= end).length * step / long }; })
+      .filter((a) => a.s && a.share > 0.3 && Math.abs(a.r - r) < 5 && behind(a.d, a.r) && !players.some((p) => p.k === a.k) && players.filter((p) => hueGap(p.color, a.color) < 0.2).length > 1).sort((a, b) => Math.abs(a.r - r) - Math.abs(b.r - r))[0];
+    if (still) { players.push({ path: still.path, line: still.line, k: still.k, color: still.color, p: { d: still.d, r: still.r }, moved: 0, share: still.share, noise: shaky(still.s!) }); deep.push(still.d); team.push(offence); off.push(players.length - 1); odd.set(players[players.length - 1], 0); }
   }
   // Better no quarterback than a referee.
-  const qb = off.filter((i) => behind(deep[i], players[i].p!.r) && !odd.get(players[i])).sort((a, b) => (deep[a] + Math.abs(players[a].p!.r - r) * 0.35) - (deep[b] + Math.abs(players[b].p!.r - r) * 0.35))[0], br = qb !== undefined ? players[qb].p!.r : r;
+  const back = off.filter((i) => behind(deep[i], players[i].p!.r) && !odd.get(players[i])).sort((a, b) => (deep[a] + Math.abs(players[a].p!.r - r) * 0.35) - (deep[b] + Math.abs(players[b].p!.r - r) * 0.35)); let qb: number | undefined = back[0];
+  // Two people behind the line? The ball goes to the nearer one, as long as somebody stands well in front of them to snap it.
+  for (const i of back) if (deep[i] > deep[qb] + 1.5 && deep[i] < los - 2.1 && off.some((j) => deep[j] > deep[i] + 2.1 && Math.abs(players[j].p!.r - players[i].p!.r) < 5)) qb = i;
+  const br = qb !== undefined ? players[qb].p!.r : r;
   ball = { x: ball.x + down.x * los + side.x * br, y: ball.y + down.y * los + side.y * br };
   const during = (l: Sample[], a: number, b: number) => l.filter((q) => q.t >= a && q.t <= b).map((q) => q.speed), avg = (v: number[]) => v.reduce((x, y) => x + y, 0) / v.length;
   const after = players.map((p) => during(p.line, snap, snap + 3)).filter((v) => v.length > 5), before = players.map((p) => during(p.line, snap - 1.5, snap - 0.1)).filter((v) => v.length > 5).map(avg), pace = med(after.map((v) => [...v].sort((x, y) => x - y)[Math.floor(v.length * 0.9)])), burst = before.length >= 3 ? avg(after.map(avg)) / Math.max(0.3, med(before)) : 0;
+  // An offence lines up in a row, with one person well behind whoever snaps the ball. Seen on one side only, that says who attacks.
+  const row = (g: 0 | 1, to: 1 | -1) => {
+    const l = players.map((p, i) => ({ d: deep[i] * to, r: p.p!.r, i })).filter((p) => team[p.i] === g).sort((a, b) => b.d - a.d);
+    return l.some((_, i) => i + 2 < l.length && l[i].d - l[i + 2].d < 1.5 && l.some((q) => q.d < l[i + 2].d - 4 && l.slice(i, i + 3).some((p) => Math.abs(p.r - q.r) < 2)));
+  }, lined = sureTeams && row(offence, 1), against = sureTeams && row(offence ? 0 : 1, -1), sided = total > 0 ? Math.abs(push) / total : 0;
   // How far the middle player gets from their starting place in three seconds.
   const reach = med(players.map((p) => { const l = p.line.filter((q) => q.t >= snap - 0.2 && q.t <= Math.min(end, snap + 3)); return l.length > 5 ? Math.hypot(l[l.length - 1].x - l[0].x, l[l.length - 1].y - l[0].y) : 0; }));
-  return { snap, end, offence, burst, pace, reach, passer: qb, down, ball, actors: players.map((p, i) => ({ path: p.path, line: p.line, team: team[i], sure: p.share })), colors: [c0 as [number, number, number], c1 as [number, number, number]], sure: { snap: calm, teams: sureTeams, way: total > 0 && Math.abs(push) / total > 0.45 } };
+  return { snap, end, offence, burst, pace, reach, passer: qb, down, ball, actors: players.map((p, i) => ({ path: p.path, line: p.line, team: team[i], sure: p.share, color: p.color })), colors: [c0 as [number, number, number], c1 as [number, number, number]], sure: { snap: calm, teams: sureTeams, way: lined === against ? sided > 0.45 : lined && sided > 0.2, people: [0, 1].every((g) => team.filter((t) => t === g).length === opt.size) && !close && (!sureTeams || players.every((p) => (likely.get(p) ?? 9) > 1)) } };
 }
