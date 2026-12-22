@@ -1,6 +1,7 @@
 // Works out what happened from positions on the ground: when the ball was snapped, who is playing,
 // which way the offence is going, the two teams, and who took the snap.
 import { at, smooth, type Sample } from '../core/motion';
+import { readSnap } from '../core/snap';
 import type { Pt } from '../core/types';
 import { follows, type Path } from './people';
 
@@ -9,7 +10,7 @@ export type Reading = {
   snap: number; end: number; actors: Actor[]; offence: 0 | 1; passer?: number;
   /** Unit vector on the ground pointing the way the offence is going, and the point the ball was snapped from. */
   down: Pt; ball: Pt; colors: ([number, number, number] | undefined)[];
-  sure: { snap: boolean; teams: boolean; way: boolean; people: boolean };
+  sure: { snap: boolean; passer: boolean; teams: boolean; way: boolean; people: boolean };
   /** How much faster people move after the snap than before it. A real play starts from a standstill; walking to a huddle does not. */
   burst: number; pace: number; reach: number;
 };
@@ -114,6 +115,11 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   const back = off.filter((i) => behind(deep[i], players[i].p!.r) && !odd.get(players[i])).sort((a, b) => (deep[a] + Math.abs(players[a].p!.r - r) * 0.35) - (deep[b] + Math.abs(players[b].p!.r - r) * 0.35)); let qb: number | undefined = back[0];
   // Two people behind the line? The ball goes to the nearer one, as long as somebody stands well in front of them to snap it.
   for (const i of back) if (deep[i] > deep[qb] + 1.5 && deep[i] < los - 2.1 && off.some((j) => deep[j] > deep[i] + 2.1 && Math.abs(players[j].p!.r - players[i].p!.r) < 5)) qb = i;
+  // A second look from where everyone stands: only when it clearly names the same person is the passer more than a guess.
+  const later = players.map((p) => { const s = here(p.line, snap + 1); return s ? { d: (s.x - ball.x) * down.x + (s.y - ball.y) * down.y, r: (s.x - ball.x) * side.x + (s.y - ball.y) * side.y } : p.p!; }), took = readSnap(players.map((p, i) => ({ d: deep[i], r: p.p!.r, go: later[i].d - p.p!.d, drift: Math.abs(later[i].r - p.p!.r), side: team[i] === offence ? 'offence' : 'defence', odd: odd.get(p) })), los);
+  // Everybody already running when the picture starts: the snap itself was not filmed, so nobody is named.
+  const filmed = i > 2 || med(players.map((p) => here(p.line, from)?.speed ?? 0)) < 2;
+  if (!filmed) qb = undefined;
   const br = qb !== undefined ? players[qb].p!.r : r;
   ball = { x: ball.x + down.x * los + side.x * br, y: ball.y + down.y * los + side.y * br };
   const during = (l: Sample[], a: number, b: number) => l.filter((q) => q.t >= a && q.t <= b).map((q) => q.speed), avg = (v: number[]) => v.reduce((x, y) => x + y, 0) / v.length;
@@ -125,5 +131,5 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   }, lined = sureTeams && row(offence, 1), against = sureTeams && row(offence ? 0 : 1, -1), sided = total > 0 ? Math.abs(push) / total : 0;
   // How far the middle player gets from their starting place in three seconds.
   const reach = med(players.map((p) => { const l = p.line.filter((q) => q.t >= snap - 0.2 && q.t <= Math.min(end, snap + 3)); return l.length > 5 ? Math.hypot(l[l.length - 1].x - l[0].x, l[l.length - 1].y - l[0].y) : 0; }));
-  return { snap, end, offence, burst, pace, reach, passer: qb, down, ball, actors: players.map((p, i) => ({ path: p.path, line: p.line, team: team[i], sure: p.share, color: p.color })), colors: [c0 as [number, number, number], c1 as [number, number, number]], sure: { snap: calm, teams: sureTeams, way: lined === against ? sided > 0.45 : lined && sided > 0.2, people: [0, 1].every((g) => team.filter((t) => t === g).length === opt.size) && !close && (!sureTeams || players.every((p) => (likely.get(p) ?? 9) > 1)) } };
+  return { snap, end, offence, burst, pace, reach, passer: qb, down, ball, actors: players.map((p, i) => ({ path: p.path, line: p.line, team: team[i], sure: p.share, color: p.color })), colors: [c0 as [number, number, number], c1 as [number, number, number]], sure: { snap: calm && filmed, passer: filmed && sureTeams && took.sure && took.taker === qb, teams: sureTeams, way: lined === against ? sided > 0.45 : lined && sided > 0.2, people: [0, 1].every((g) => team.filter((t) => t === g).length === opt.size) && !close && (!sureTeams || players.every((p) => (likely.get(p) ?? 9) > 1)) } };
 }

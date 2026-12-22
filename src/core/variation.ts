@@ -2,7 +2,7 @@
 // result is an ordinary PlayInfo, so the replay can show it like any other play.
 // The real play is never changed.
 import type { PlayInfo, PlayerInPlay } from './analyze';
-import { ballAt } from './ball';
+import { ballAt, ballGone } from './ball';
 import { at, between, YPS_TO_MPH, type Sample } from './motion';
 import type { Field, Pt } from './types';
 
@@ -21,8 +21,10 @@ export const forkTime = (c: Change) => Math.max(c.at, Math.min(c.base.play.end, 
 /** What can be decided about the ball at this moment: nothing once it is in the air or dead. */
 export function ballChoice(base: PlayInfo, t0: number, field: Field): { holder?: string; canPass: boolean } {
   const { play } = base, m = play.moments, b = ballAt(base, t0 + 1e-3, field);
-  if (!b || b.k !== undefined || (m.pull !== undefined && t0 >= m.pull)) return { canPass: false };
-  const thrown = m.throw !== undefined && t0 >= m.throw, holder = b.by ?? (thrown ? undefined : play.passerId);
+  if (b?.k !== undefined || (m.pull !== undefined && t0 >= m.pull)) return { canPass: false };
+  // No throw was marked: for trying things out, the quarterback still has it.
+  const thrown = m.throw !== undefined ? t0 >= m.throw : m.catch !== undefined && t0 >= m.catch; if (!b && ballGone(base, t0 + 1e-3, field) !== 'throw') return { canPass: false };
+  const holder = b?.by ?? (thrown ? undefined : play.passerId);
   return { holder, canPass: !!holder && holder === play.passerId && !thrown };
 }
 const gone = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);

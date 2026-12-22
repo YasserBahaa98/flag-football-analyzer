@@ -47,7 +47,7 @@ export type Play = {
   mappingId?: string;
   cameraMoved?: boolean;
   /** Set when the app made this play by itself. */
-  view?: View; auto?: { doubts: Doubt[] };
+  view?: View; auto?: { doubts: Doubt[]; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean };
   tracks: Track[]; drawings: Drawing[]; comments: Comment[];
 };
 
@@ -62,7 +62,7 @@ export type View = {
   from: Pt; at: Pt; along: Pt;
 };
 /** What the app worked out by itself and is not certain about. */
-export type Doubt = 'snap' | 'teams' | 'way' | 'yards' | 'people';
+export type Doubt = 'snap' | 'passer' | 'teams' | 'way' | 'yards' | 'people';
 
 export type Project = {
   version: 1; id: 'team' | 'demo'; teamName: string; field: Field;

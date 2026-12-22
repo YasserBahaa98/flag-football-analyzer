@@ -32,6 +32,8 @@ async function faces(s: VideoSource, m: Made): Promise<Partial<Record<Side, stri
 
 /** Changes which team is which on a play the app made. Players already named by hand stay as they are. */
 export function flipPlay(p: Play) { const o = (s: Side): Side => (s === 'us' ? 'them' : 'us'); p.offense = o(p.offense); p.tracks.forEach((k) => { if (k.side && !k.playerId) k.side = o(k.side); }); if (!p.tracks.some((k) => k.id === p.passerId)) p.passerId = undefined; }
+/** Someone says who took the snap, so it is no longer a guess. */
+export function tookSnap(p: Play, id?: string) { p.passerId = id; if (p.auto) { p.auto.told = true; p.auto.doubts = p.auto.doubts.filter((k) => k !== 'passer'); } }
 const swapGame = (id: string) => edit((p) => { const g = p.games.find((q) => q.id === id)!; const { us, them } = g.shirts ?? {}; g.shirts = { us: them, them: us }; g.faces = { us: g.faces?.them, them: g.faces?.us }; p.plays.filter((q) => q.gameId === id && q.auto && !q.tracks.some((k) => k.playerId)).forEach(flipPlay); });
 
 /** Starts on a second copy of the video, so the one on screen stays yours. With a play, only that play is done again. */
@@ -95,6 +97,7 @@ export function AutoBar({ proj, game, source }: { proj: Project; game: Game; sou
 
 const DOUBT: Record<Doubt, string> = {
   snap: 'The exact moment of the snap. If it is off, step to the right frame and press Snap.',
+  passer: 'Who took the snap. Choose the passer under Tag, or click them in the replay and press "Took the snap".',
   teams: 'Who is on which team. The shirts looked alike, so players were split by where they lined up.',
   way: 'Which way the offence was going. Change it with the arrows below if it is wrong.',
   yards: 'Distances. No yard lines could be read, so they come from how tall people look and can be well off.',

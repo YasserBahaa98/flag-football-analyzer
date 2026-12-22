@@ -38,7 +38,7 @@ export function toPlay(m: Made, game: Game): Play {
   if (c && s?.us && s.them) ours = colorGap(c.offence, s.us) + colorGap(c.defence, s.them) <= colorGap(c.offence, s.them) + colorGap(c.defence, s.us);
   const offense: Side = ours ? 'us' : 'them', other: Side = ours ? 'them' : 'us', tracks = m.tracks.map((k) => ({ id: uid(), side: k.offence ? offense : other, color: k.color, points: k.points, passer: k.passer }));
   return {
-    id: uid(), gameId: game.id, start: m.start, end: m.end, offense, dir: m.dir, moments: { snap: m.snap }, losX: m.view.at.x, view: m.view, auto: { doubts: m.doubts },
+    id: uid(), gameId: game.id, start: m.start, end: m.end, offense, dir: m.dir, moments: { snap: m.snap }, losX: m.view.at.x, view: m.view, auto: { doubts: m.doubts, ball: 1 },
     passerId: tracks.find((k) => k.passer)?.id, tracks: tracks.map(({ passer, ...k }) => k), drawings: [], comments: [],
   };
 }

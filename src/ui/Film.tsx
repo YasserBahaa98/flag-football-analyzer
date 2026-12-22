@@ -6,7 +6,7 @@ import { cameraMoved, getEngine, grayFrame, packGray, suggestTracks, type Progre
 import { clock, Jersey, Modal, outcome, playNumber, playTitle, Seg, who } from './bits';
 import { Thumb } from './charts';
 import { Icon, PlayIcon } from './icons';
-import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, useJob } from './auto';
+import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, tookSnap, useJob } from './auto';
 import { gameFromFile, NEW_GAME, oldAutoName } from '../core/name';
 import { viewMap } from '../core/view';
 import { canUndo, edit, editPlay, go, href, undo, useStore } from './store';
@@ -323,7 +323,7 @@ function TagStep({ proj, play, source, select }: { proj: Project; play: Play; so
       <div class="grid2"><label class="f">Result<select value={play.result ?? ''} onChange={(e) => { const v = (e.currentTarget.value || undefined) as Result | undefined; set((p) => { p.result = v; }); }}><option value="">Not set</option>{Object.entries(RESULTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label class="f">Yards gained<input type="number" value={play.gain ?? ''} placeholder={info.gain !== undefined ? `About ${info.gain}` : ''} onChange={(e) => { const v = num(e.currentTarget.value); set((p) => { p.gain = v; }); }} /></label></div>
       <label class="check"><input type="checkbox" checked={!!play.touchdown} onChange={(e) => { const v = e.currentTarget.checked; set((p) => { p.touchdown = v; }); }} />Touchdown</label>
-      <div class="grid2"><Pick proj={proj} side={play.offense} label="Passer" value={play.passerId} onChange={(v) => set((p) => { p.passerId = v; })} /><Pick proj={proj} side={play.offense} label={run ? 'Ball carrier' : 'Thrown to'} value={play.targetId} onChange={(v) => set((p) => { p.targetId = v; })} /></div>
+      <div class="grid2"><Pick proj={proj} side={play.offense} label="Passer" value={play.passerId} onChange={(v) => set((p) => { tookSnap(p, v); })} /><Pick proj={proj} side={play.offense} label={run ? 'Ball carrier' : 'Thrown to'} value={play.targetId} onChange={(v) => set((p) => { p.targetId = v; })} /></div>
       <Pick proj={proj} side={def} label="Flag pulled by" value={play.pullerId} onChange={(v) => set((p) => { p.pullerId = v; })} />
       <Pick proj={proj} side={def} label="Add a missed flag pull" value={undefined} onChange={(v) => v && set((p) => { p.missedPullIds = [...(p.missedPullIds ?? []), v]; })} />
       {!!play.missedPullIds?.length && <div class="row">{play.missedPullIds.map((id, i) => <button class="chip" key={i} onClick={() => set((p) => { p.missedPullIds!.splice(i, 1); })}>{who(proj, id)?.name ?? 'Unknown'} missed ✕</button>)}</div>}

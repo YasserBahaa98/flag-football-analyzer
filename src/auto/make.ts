@@ -37,7 +37,7 @@ export class Shot {
     if (!r) return { why: 'people' };
     if (!opt.trust && (r.reach < 3 || (r.burst ? r.burst < 2.2 || r.pace < 3 : r.pace < 4.2))) return { why: 'calm' };
     const dir: 1 | -1 = r.down.x >= 0 ? 1 : -1, start = Math.max(t0, r.snap - 2), end = Math.min(t1, r.end + 0.7), n = (v: number, d = 5) => Number(v.toFixed(d)), doubts: Doubt[] = [];
-    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!grid) doubts.push('yards'); if (!r.sure.people) doubts.push('people');
+    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.passer) doubts.push('passer'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!grid) doubts.push('yards'); if (!r.sure.people) doubts.push('people');
     const view: View = {
       method: grid ? 'lines' : 'people', aspect: this.aspect, height: n(shot.height, 3),
       poses: shot.poses.filter((p) => p.t > start - 0.5 && p.t < end + 0.5).map((p) => ({ t: n(p.t, 3), r: p.r.map((v) => n(v, 6)), f: n(p.f) })),

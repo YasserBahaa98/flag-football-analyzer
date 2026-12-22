@@ -10,7 +10,7 @@
 
 **A turning camera is followed, not refused.** At first any camera movement hid the yards. Now the app measures how the camera turned and zoomed from the background, picture by picture. See "Doing it all by itself" below. Matching the field by hand still needs a still camera.
 
-**The ball is not detected.** It is a few pixels wide and blurred. Marking the throw and catch takes two key presses and is right.
+**The ball is not detected.** It is a few pixels wide and blurred. Marking the throw and catch takes two key presses and is right. Until then the ball rests in front of the centre, goes to whoever took the snap and is hidden 2.5 seconds later, when most throws have gone. The replay says why it is not shown, and one click on a player says who had it.
 
 **Distance ignores standing still.** Tracking shake alone added 18% to distances at first. Distance is now counted in 0.3 second strides above a walking drift, and smoothing adapts to how shaky a track is.
 
@@ -64,7 +64,7 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **Following players on the ground, not in the picture.** Positions are kept in yards, so a swinging camera no longer throws the tracks off. A line that leaps faster than anyone runs is cut, because two people crossed and it hopped to the wrong one.
 
-**Reading the play.** The snap is when people start running. The defence stands beyond the ball, so the teams can be split by where they line up even when the shirts look alike. The quarterback is whoever stands deepest behind the middle. People who stand still out wide, and people whose clothes have a hue nobody else has, are taken as coaches and referees.
+**Reading the play.** The snap is when people start running. The defence stands beyond the ball, so the teams can be split by where they line up even when the shirts look alike. The quarterback stands still behind the centre; when a second player fits as well the play says it is unsure, and when the snap was not filmed nobody is named. People who stand still out wide, and people whose clothes have a hue nobody else has, are taken as coaches and referees.
 
 **It says what it does not know.** Every automatic play lists its doubts. The yard line cannot be known without a marked flag field, so plays are placed at midfield. Throw, catch and result are left to the coach.
 

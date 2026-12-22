@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { PlayInfo, PlayerInPlay } from '../core/analyze';
-import { ballAt, nearestOpponent, spaceAt, type Ball } from '../core/ball';
+import { ballAt, course, nearestOpponent, spaceAt, type Ball } from '../core/ball';
 import { calm } from '../core/line';
 import { cycleLength, gait, stepAt, type Step } from '../core/gait';
 import { at, between } from '../core/motion';
@@ -154,14 +154,15 @@ export class Scene3D {
 
   /** Work out movement and ball flight for one version of the play, keeping the players themselves. */
   private wire(info: PlayInfo) {
-    this.info = info; const { play } = info, dir = play.dir, f = this.field, m = play.moments, snap = m.snap ?? play.start;
+    this.info = info; const { play } = info, dir = play.dir, f = this.field, m = this.marks(), snap = m.snap ?? play.start;
     const watch = (p: PlayerInPlay) => (t: number, s: Pt): Pt | null => {
       const down = { x: s.x + dir * 15, y: s.y };
       if (p.side === play.offense) {
         if (t < snap) return down;
         if (p.id === play.passerId) { if (m.throw !== undefined && t > m.throw - 0.7 && t < m.throw + 0.6) { const g = info.players.find((q) => q.id === play.targetId), e = g && at(g.path, m.catch ?? m.throw + 0.9, 1); if (e) return e; } return down; }
       }
-      const b = ballAt(info, t, f); return b && b.by !== p.id ? b : down;
+      // Once the ball is no longer shown, they keep watching whoever had it last.
+      const b = ballAt(info, t, f) ?? (p.id === play.passerId ? null : at(info.players.find((q) => q.id === play.passerId)?.path ?? [], t, 99)); return b && (b as Ball).by !== p.id ? b : down;
     };
     for (const a of this.actors) {
       const p = info.players.find((q) => q.id === a.p.id); if (!p) continue; a.p = p; const offence = p.side === play.offense;
@@ -181,9 +182,12 @@ export class Scene3D {
   /** Players shown where the coach put them, instead of where they are at this moment. */
   setBoard(b: Map<string, Placed> | null) { this.board = b; this.dirty = true; }
 
+  /** The key moments, with a guessed throw when only the catch was marked. */
+  private marks() { const m = this.info.play.moments, c = course(this.info, this.field); return { ...m, throw: this.info.play.result === 'run' ? m.throw : c?.thrown }; }
+
   /** The curve of the pass, from the thrower's hand to the catcher's hands. */
   private airPath(snap: number) {
-    const { info } = this, m = info.play.moments; if (m.throw === undefined || m.throw < snap) return;
+    const { info } = this, m = this.marks(); if (m.throw === undefined || m.throw < snap) return;
     const land = m.catch ?? m.throw + 0.9, a = ballAt(info, m.throw + 1e-3, this.field), b = ballAt(info, land - 1e-3, this.field); if (!a || !b || a.k === undefined) return;
     this.poseAll(m.throw - 1e-3); const passer = this.actors.find((q) => q.p.id === info.play.passerId), start = passer ? passer.fig.hand(1) : this.spot(a, a.z);
     const stop = this.spot(b, b.z), A = start.clone().sub(this.spot(a, a.z)), pts: { v: T.Vector3; t: number }[] = [];
@@ -229,6 +233,9 @@ export class Scene3D {
   resetFree() {
     const los = this.info.los ?? this.field.length / 2, dir = this.info.play.dir, far = this.W / this.H < 1.1 ? 1.35 : 1;
     this.cam.up.set(0, 1, 0); this.cam.position.set(los - dir * 9 * far, 8.5 * far, 17 * far); this.orbit.target.set(los + dir * 5.5, 0.4, -0.5); this.cam.fov = this.fov(42); this.cam.updateProjectionMatrix(); this.orbit.update(); this.dirty = true;
+    // A quarterback who stands deep would be outside the picture, ball and all: step back until they are in it.
+    const qb = this.actors.find((a) => a.p.id === this.info.play.passerId), s = qb && at(qb.p.path, (this.info.play.moments.snap ?? this.info.play.start) + 0.6, 1.2); if (!s) return;
+    for (let i = 0; i < 24; i++) { this.cam.updateMatrixWorld(); const q = this.at(s.x, s.y, 1).project(this.cam); if (Math.abs(q.x) < 0.86 && Math.abs(q.y) < 0.8 && q.z < 1) break; const o = this.orbit.target; o.x -= dir * 0.3; this.cam.position.x -= dir * 0.3; this.cam.position.sub(o).multiplyScalar(1.02).add(o); this.orbit.update(); }
   }
 
   /** Keeps enough width in view on a tall phone screen. */
@@ -237,7 +244,9 @@ export class Scene3D {
   /** The middle of the action, averaged over a second so the camera never jerks. */
   private focus(t: number): T.Vector3 {
     const { info, field } = this, p = info.play, sum = new T.Vector3(); let n = 0;
-    for (let i = -6; i <= 6; i++) { const b = ballAt(info, clamp(t + i * 0.1, p.start, p.end), field); if (b) { sum.add(this.at(b.x, b.y)); n++; } }
+    for (let i = -6; i <= 6; i++) { const u = clamp(t + i * 0.1, p.start, p.end), b = ballAt(info, u, field); if (b) { sum.add(this.at(b.x, b.y)); n++; continue; }
+      // Where the ball is not known, the middle of the offence stands in for it, so the camera keeps up with the play.
+      const l = info.players.flatMap((q) => { const s = q.side === p.offense && at(q.path, u, 0.6); return s ? [s] : []; }); if (l.length) { sum.add(this.at(l.reduce((k, s) => k + s.x, 0) / l.length, l.reduce((k, s) => k + s.y, 0) / l.length)); n++; } }
     return n ? sum.divideScalar(n) : this.at(info.los ?? field.length / 2, field.width / 2);
   }
 
@@ -268,13 +277,12 @@ export class Scene3D {
   }
 
   private poseAll(t: number) {
-    const { info } = this, p = info.play, m = p.moments, f = this.field, snap = m.snap ?? p.start, ball = ballAt(info, t, f), land = m.catch ?? (m.throw !== undefined ? m.throw + 0.9 : undefined);
+    const { info } = this, p = info.play, m = this.marks(), f = this.field, snap = m.snap ?? p.start, start = course(info, f), ball = ballAt(info, t, f), land = m.catch ?? (m.throw !== undefined ? m.throw + 0.9 : undefined);
     const ballPos = ball && this.spot(ball, ball.z);
     if (ballPos && ball!.k !== undefined && this.flight) ballPos.addScaledVector(this.flight.a, 1 - ball!.k!);
     const catcher = p.result === 'interception' && land !== undefined ? nearestOpponent(info, p.targetId, land) : p.targetId;
     const pulled = m.pull !== undefined && t >= m.pull, runner = p.result === 'interception' ? undefined : p.targetId ?? p.passerId;
-    let center: Actor | undefined, best = 2.2;
-    if (info.los !== null) for (const a of this.actors) { if (a.p.side !== p.offense || a.p.id === p.passerId) continue; const s = at(a.p.path, snap, 1), d = s ? Math.hypot(s.x - info.los, s.y - f.width / 2) : 9; if (d < best) { best = d; center = a; } }
+    const center = start?.centre && this.actors.find((a) => a.p.id === start.centre);
     let held: T.Vector3 | null = null, aim: T.Vector3 | null = null;
     for (const a of this.actors) {
       const s0 = at(a.p.path, t, 60), s = s0 && { ...s0 }, g = stepAt(a.steps, t); if (!s || !g) { a.fig.root.visible = false; continue; }
@@ -289,7 +297,7 @@ export class Scene3D {
       look = Math.atan2(Math.sin(look), Math.cos(look)); if (Math.abs(look) > 2.3) look = 0;
       const ready = offence ? (a === center || id === p.passerId ? 0.25 : 0.55) : 0.75;
       const pose: Pose = { speed: v, phase: g.phase, forward: g.forward, lean: g.lean, crouch: mix(ready, offence ? (id === p.passerId ? 0.2 : 0.15) : 0.5, away) * (pulled ? 0.3 : 1), over: a === center ? 1 - away : 0, look };
-      if (a === center && t < snap + 0.12 && info.los !== null) { const b = this.at(info.los, f.width / 2, 0.16); pose.right = { at: b, w: 1 }; pose.left = { at: b.clone().add(V(0, 0.02, 0)), w: 0.5 }; }
+      if (a === center && t < snap + 0.12) { const b = this.spot(start!.spot, 0.16); pose.right = { at: b, w: 1 }; pose.left = { at: b.clone().add(V(0, 0.02, 0)), w: 0.5 }; }
       const has = ball?.by === id;
       if (id === p.passerId && m.throw !== undefined && p.result !== 'run') {
         const chest = spot(0.3, 0.12, 1.42), wait = clamp((t - snap - 0.05) / 0.25) * (1 - clamp((t - m.throw) / 0.35));
@@ -375,7 +383,7 @@ export class Scene3D {
       a.plate.position.copy(a.fig.root.position).setY(2.06);
     }
     this.mine.children.forEach((o) => { ((o as T.Mesh).material as T.ShaderMaterial).uniforms.uT.value = this.board ? 1e9 : t; });
-    if (this.flight) { this.flight.mat.uniforms.uT.value = t; const on = t > (p.moments.throw ?? 0) - 0.02 && t < (p.moments.catch ?? p.moments.throw! + 0.9) + (this.mode === 'follow' || this.mode === 'eyes' ? 0 : 0.8); this.flight.mesh.visible = on; const l = this.air.getObjectByName('landing'); if (l) l.visible = on && t < (p.moments.catch ?? p.moments.throw! + 0.9); }
+    if (this.flight) { this.flight.mat.uniforms.uT.value = t; const m = this.marks(), land = m.catch ?? m.throw! + 0.9, on = t > m.throw! - 0.02 && t < land + (this.mode === 'follow' || this.mode === 'eyes' ? 0 : 0.8); this.flight.mesh.visible = on; const l = this.air.getObjectByName('landing'); if (l) l.visible = on && t < land; }
     this.arrange();
     this.gl.render(this.scene, cam); this.onFrame?.(this.gl.domElement);
   }

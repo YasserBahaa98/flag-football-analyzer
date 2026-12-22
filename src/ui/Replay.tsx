@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { betterOption, playInfo, type PlayInfo } from '../core/analyze';
-import { ballAt, spaceAt } from '../core/ball';
+import { ballAt, ballGone, spaceAt, type Gone } from '../core/ball';
 import { calm } from '../core/line';
 import { at, between, YPS_TO_MPH } from '../core/motion';
 import type { Play, Project, Pt } from '../core/types';
 import { ballChoice, effort, forkTime, whatIf, type BallPlan, type Change } from '../core/variation';
 import { download, f1, Jersey, Menu, outcome, playTitle, Seg, smoothLines, Success, who } from './bits';
+import { tookSnap } from './auto';
 import { Icon, PlayIcon, type IconName } from './icons';
 import { VideoPane, type Look } from './Side';
 import { useSource } from './source';
 import type { CamMode, Placed, RouteMode, Scene3D } from './scene3d';
-import { go, href, useStore } from './store';
+import { editPlay, go, href, useStore } from './store';
 
 /** These stay as you set them while going from play to play. */
 let beside = false, details = true, saving = false;
@@ -37,6 +38,9 @@ export function Replay({ q }: { q: URLSearchParams }) {
 const CAMS: [CamMode, string, IconName][] = [['free', 'Orbit', 'orbit'], ['roam', 'Free roam', 'roam'], ['side', 'Sideline', 'side'], ['above', 'Overhead', 'above'], ['qb', 'Behind QB', 'qb'], ['defence', 'Defence', 'defence'], ['follow', 'Follow', 'follow'], ['eyes', 'Player\'s eyes', 'eyes']];
 type Rate = 'auto' | '1' | '0.5' | '0.25';
 
+const GONE: Record<Gone, string> = { snap: 'the app could not tell who took the snap', throw: 'the app does not see throws', target: 'nobody is set as the one it was thrown to', away: 'the player who had it is out of sight' };
+/** The app made this play and picked who took the snap; nobody has confirmed it. */
+const guessed = (p: Play) => !!p.auto && !p.auto.told && p.tracks.some((k) => k.id === p.passerId);
 const ROAM = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'];
 
 function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project; info: PlayInfo; focus?: string; both: boolean; swap: () => void; facts: boolean }) {
@@ -152,7 +156,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
     setPlacing(false); seek(from); setClip('saving'); r.start(); setOn(true);
   };
 
-  const better = betterOption(real), chosen = info.players.find((p) => p.id === sel), span = play.end - play.start, here = view === '3d' && cam === 'eyes' ? `Seeing what ${name(sel)} could see. ` : view === '3d' && cam === 'follow' ? `Following ${name(sel)}. ` : '';
+  const gone = ballGone(info, t, proj.field), better = betterOption(real), chosen = info.players.find((p) => p.id === sel), span = play.end - play.start, here = view === '3d' && cam === 'eyes' ? `Seeing what ${name(sel)} could see. ` : view === '3d' && cam === 'follow' ? `Following ${name(sel)}. ` : '';
   const marks = (['snap', 'throw', 'catch', 'pull'] as const).filter((k) => m[k] !== undefined), LABEL = { snap: 'Snap', throw: 'Throw', catch: 'Catch', pull: 'Flag pull' };
   const ball = top && ballChoice(top.base, forkTime(top), proj.field), mates = top ? top.base.players.filter((p) => p.side === play.offense && p.id !== ball?.holder) : [], plan = top ? (typeof top.ball === 'object' ? top.ball.to : top.ball) : 'real';
   const last = placing && top ? Object.keys(top.moves).filter((id) => top.moves[id] !== steps[steps.length - 2]?.moves[id]).pop() ?? Object.keys(top.moves).pop() : undefined, run = last && top ? effort(top, last) : null;
@@ -164,7 +168,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
           {!ready && <span class="wait">Setting up the field…</span>}
           {ready && !on && !top && clip !== 'saving' && t <= from + 0.01 && <button class="bigplay" onClick={toggle}><PlayIcon s={26} />Watch the play</button>}
         </div> : <Flat proj={proj} info={info} from={since} board={board} t={t} sel={sel} routes={routes} space={space} smooth={smooth} />}
-          {!top && !on && <span class="tag3d">Body movement and ball path are illustrated</span>}
+          {!top && (gone ? <span class="tag3d">Ball not shown: {GONE[gone]}</span> : !on && <span class="tag3d">Body movement and ball path are illustrated{guessed(play) && '. Who took the snap is a guess'}</span>)}
           <span class="tip3d" role="status">{fail || (clip === 'saving' ? 'Saving the clip while it plays. Keep this page open.' : clip) || (run && last ? `${name(last)}: ${run.yards.toFixed(0)} yards, about ${run.seconds.toFixed(1)} seconds. Drag again to add to the line, or drag someone else.` : here || (on || top ? '' : view === '2d' ? 'Click a player to highlight them.' : cam === 'roam' ? 'Drag to look around. W A S D to move, E and Q for up and down, Shift to go faster.' : cam === 'free' && !both ? 'Drag the grass to turn, scroll to zoom. Drag a player to try a "What if?"' : 'Drag a player to try a "What if?"'))}</span></div>
           {top && <div class="whatif on" role="group" aria-label="What if?">
             <b>What if?<span>Not what really happened</span></b>
@@ -199,6 +203,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
         </div>
       </div>
       <div class="facts">
+        {real.play.auto && !top && <BallPanel play={real.play} info={real} chosen={chosen?.id} name={name} now={() => clock.current} pick={setSel} off={clip === 'saving'} />}
         <div class="panel stack"><h2>{top ? 'What really happened' : 'What happened'}</h2>
           <div class="stats two"><div class="stat"><b class="num">{real.gain ?? '–'}</b><span>yards gained</span></div><div class="stat"><b class="num">{f1(real.timeToThrow)}</b><span>seconds to throw</span></div>{real.throwAt && <div class="stat"><b class="num">{Math.round(real.throwAt.depth)}</b><span>yards downfield (est.)</span></div>}{real.yac !== undefined && <div class="stat"><b class="num">{Math.round(real.yac)}</b><span>yards after catch (est.)</span></div>}</div>
           {real.losGuessed && <p class="small muted">The line of scrimmage was estimated from where the offence stood.</p>}
@@ -206,7 +211,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
           {real.open && real.open.length > 0 && <div><div class="row between"><h3>Who was open at the throw?</h3></div><p class="small muted" style="margin:3px 0 6px">Yards to the nearest defender (estimated). {!top && <button class="link" onClick={() => { jump(real.play.moments.throw!); setSpace(true); }}>Show on the field</button>}</p>
             <table class="open"><tbody>{real.open.map((o) => <tr key={o.id}><td style="width:36px"><Jersey xs p={who(proj, o.id)} /></td><td style="line-height:1.2">{name(o.id)}{o.id === play.targetId && <div class="small muted">Thrown to</div>}</td><td style="width:32%"><span data-tip={`${name(o.id)}: ${o.sep.toFixed(1)} yards`} style={`display:block;height:10px;border-radius:0 4px 4px 0;background:${o.id === play.targetId ? '#d9480f' : '#8fa398'};width:${Math.min(100, o.sep * 9)}%`} /></td><td class="num" style="text-align:right;padding-right:0"><b>{o.sep.toFixed(1)}</b></td></tr>)}</tbody></table>
             {better && <div class="note small" style="margin-top:8px">{name(better.id)} had {(better.sep - better.targetSep).toFixed(1)} yards more room than the target. Worth pausing on this together: was it a safe throw?</div>}</div>}</div>
-        <div class="panel"><div class="row between" style="margin-bottom:6px"><h2>Players</h2><span class="small muted">mph now</span></div><div class="plist">{info.players.map((p) => { const mph = (at(p.path, t, 0.3)?.speed ?? 0) * YPS_TO_MPH; return <button key={p.id} aria-current={p.id === sel} onClick={() => setSel(p.id === sel && cam !== 'eyes' && cam !== 'follow' ? undefined : p.id)}><Jersey xs p={who(proj, p.id) ?? { id: '', number: '', name: '', side: p.side }} /><span class="g">{who(proj, p.id) ? name(p.id) : 'Unnamed'}{p.route && <span class="muted small"> {p.route}</span>}</span><span class="speed" aria-hidden="true"><i style={`width:${Math.min(100, mph * 5)}%`} /></span><span class="num small" style="width:20px;text-align:right">{mph.toFixed(0)}</span></button>; })}</div>
+        <div class="panel"><div class="row between" style="margin-bottom:6px"><h2>Players</h2><span class="small muted">mph now</span></div><div class="plist">{info.players.map((p) => { const mph = (at(p.path, t, 0.3)?.speed ?? 0) * YPS_TO_MPH; return <button key={p.id} aria-current={p.id === sel} onClick={() => setSel(p.id === sel && cam !== 'eyes' && cam !== 'follow' ? undefined : p.id)}><Jersey xs p={who(proj, p.id) ?? { id: '', number: '', name: '', side: p.side }} /><span class="g">{who(proj, p.id) ? name(p.id) : 'Unnamed'}{p.id === play.passerId && real.play.auto ? <span class="muted small"> {guessed(play) ? 'Took the snap?' : 'Took the snap'}</span> : p.route && <span class="muted small"> {p.route}</span>}</span><span class="speed" aria-hidden="true"><i style={`width:${Math.min(100, mph * 5)}%`} /></span><span class="num small" style="width:20px;text-align:right">{mph.toFixed(0)}</span></button>; })}</div>
           {chosen && !top && <div class="note small" style="margin-top:10px"><b>{name(chosen.id)}</b>: top speed {chosen.top.toFixed(1)} mph, ran {chosen.distance.toFixed(0)} yards{chosen.route ? `, ${chosen.route.toLowerCase()} route` : ''}. All estimated.</div>}</div>
       </div>
     </div>
@@ -221,6 +226,23 @@ function Moments({ list, now, off, jump }: { list: { label: string; t: number; k
   boxes.forEach((b, i) => { b.x = Math.max(b.x, i ? boxes[i - 1].x + boxes[i - 1].w + 4 : 0); });
   for (let i = boxes.length - 1; i >= 0; i--) boxes[i].x = Math.min(boxes[i].x, (i < boxes.length - 1 ? boxes[i + 1].x - 4 : W) - boxes[i].w);
   return <><span ref={ref} />{W > 0 && boxes.map((b) => <><i key={`i${b.label}`} style={`left:${8 + (W - 16) * b.k}px`} /><button key={b.label} class={now >= b.t - 0.005 ? 'past' : ''} style={`left:${b.x}px;width:${b.w}px`} disabled={off} onClick={() => jump(b.t)}>{b.label}</button></>)}</>;
+}
+
+/** Says what the app assumes about the ball, and lets a coach put it right by clicking players in the replay. */
+function BallPanel({ play, info, chosen, name, now, pick, off }: { play: Play; info: PlayInfo; chosen?: string; name: (id?: string) => string; now: () => number; pick: (id: string) => void; off: boolean }) {
+  const m = play.moments, has = (id?: string) => info.players.some((p) => p.id === id), mine = info.players.find((p) => p.id === chosen && p.side === play.offense)?.id, set = (fn: (p: Play) => void) => { setNote(''); editPlay(play.id, fn); }, [note, setNote] = useState('');
+  const who = (id?: string, lead = true) => <button class="link" onClick={() => pick(id!)} title="Highlight this player">{name(id) === 'Unknown' ? (lead ? 'This player' : 'this player') : name(id)}</button>, after = (what: string, fn: (p: Play, t: number) => void) => () => { const t = now(); if (t < (m.snap ?? play.start) + 0.3) setNote(`First move to the moment of the ${what}.`); else set((p) => fn(p, t)); };
+  const told = m.throw !== undefined || m.catch !== undefined || !!play.targetId || !!play.result;
+  return <div class="panel stack"><h2>The ball</h2>
+    <p class="small">{!has(play.passerId) ? 'The app could not tell who took the snap, so the ball is not shown after it.' : guessed(play) ? <>The app thinks {who(play.passerId, false)} took the snap{play.auto!.doubts.includes('passer') && ', but is not sure'}.</> : <>{who(play.passerId)} took the snap.</>} {play.result === 'run' && has(play.targetId) ? <>{who(play.targetId)} ran with it.</> : m.catch !== undefined && has(play.targetId) ? <>{who(play.targetId)} caught it.</> : m.throw === undefined && has(play.passerId) && play.result !== 'run' && play.result !== 'sack' && 'The app does not see throws, so the ball is only shown for the first seconds.'}</p>
+    {mine ? <><span class="small muted">What did {name(mine) === 'Unknown' ? 'the highlighted player' : name(mine)} do?</span><div class="row"><button class="btn sm" disabled={off} onClick={() => set((p) => { tookSnap(p, mine); if (p.targetId === mine) p.targetId = undefined; })}>Took the snap</button>
+      <button class="btn sm" disabled={off || mine === play.passerId} onClick={after('catch', (p, t) => { p.targetId = mine; p.result = 'complete'; p.moments.catch = t; if (p.moments.throw !== undefined && p.moments.throw >= t) delete p.moments.throw; })}>Caught it now</button>
+      <button class="btn sm" disabled={off} onClick={() => set((p) => { p.targetId = mine; p.result = 'run'; delete p.moments.throw; delete p.moments.catch; })}>Ran with it</button></div></>
+      : <span class="small muted">{chosen ? 'That player is on defence. ' : ''}To put this right, click a player with the ball on the field, then say what they did.</span>}
+    {note && <span class="small" role="status">{note}</span>}
+    <div class="row">{has(play.passerId) && <button class="btn sm" disabled={off} onClick={after('throw', (p, t) => { p.moments.throw = t; if (p.result === 'run') p.result = undefined; if (p.moments.catch !== undefined && p.moments.catch <= t) delete p.moments.catch; })}>Thrown now</button>}
+      {told && <button class="link small" disabled={off} onClick={() => set((p) => { delete p.moments.throw; delete p.moments.catch; delete p.targetId; delete p.result; })}>Clear the throw and catch</button>}</div>
+  </div>;
 }
 
 function Flat({ proj, info, from, board, t, sel, routes, space, smooth }: { proj: Project; info: PlayInfo; from: Record<string, number>; board: Map<string, Placed> | null; t: number; sel?: string; routes: RouteMode; space: boolean; smooth: boolean }) {

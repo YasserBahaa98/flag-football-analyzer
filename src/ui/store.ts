@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { invalidate } from '../core/analyze';
+import { mendPassers } from '../core/ball';
 import { gameFromFile, oldAutoName } from '../core/name';
 import { emptyProject, type Play, type Project } from '../core/types';
 import { demoProject } from '../demo/demo';
@@ -69,10 +70,10 @@ export async function openProject(id: 'team' | 'demo') {
   const saved = await read(id).catch(() => undefined);
   project = saved ?? (id === 'demo' ? demoProject() : emptyProject());
   project.games.forEach((g) => { if (g.video && oldAutoName(g.name)) g.name = gameFromFile(g.video.name).name; });
-  localStorage.setItem('ffa-open', id);
+  mendPassers(project); localStorage.setItem('ffa-open', id);
   saveState = 'saved'; undoStack.length = 0; invalidate(); notify();
 }
-export function replaceProject(p: Project) { project = p; undoStack.length = 0; localStorage.setItem('ffa-open', p.id); invalidate(); touched(); }
+export function replaceProject(p: Project) { project = p; mendPassers(p); undoStack.length = 0; localStorage.setItem('ffa-open', p.id); invalidate(); touched(); }
 export const resetDemo = () => replaceProject(demoProject());
 export const teamHasWork = async () => { const p = await read('team').catch(() => undefined); return !!p && (p.games.length > 0 || p.players.length > 0); };
 export const lastOpen = () => localStorage.getItem('ffa-open') as 'team' | 'demo' | null;
