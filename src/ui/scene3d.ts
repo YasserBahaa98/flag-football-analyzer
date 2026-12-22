@@ -8,51 +8,58 @@ import { at, between } from '../core/motion';
 import type { Field, Project, Pt } from '../core/types';
 import { glide, type Stand } from './glide';
 import { Figure, football, KITS, type Pose } from './figure';
+import { ground, groundMarks, HAZE, sky, SUN, surroundings } from './scenery';
 
 export type CamMode = 'free' | 'side' | 'above' | 'qb' | 'defence' | 'follow' | 'eyes' | 'roam';
 export type Placed = Pt & { heading: number };
 /** A coach's own version of the play: who was moved, and from which moment. */
 export type Version = { info: PlayInfo; from: Record<string, number> };
 export type RouteMode = 'offence' | 'all' | 'none';
-const ROUTE = { us: 0xffb08a, them: 0x9fc4ff }, PLATE = { us: '#b93c0b', them: '#1f54ad' }, MINE = 0xff6fdc;
+const ROUTE = { us: 0xffa270, them: 0x8fbcff }, PLATE = { us: '#c23f0b', them: '#1f56b5' }, RING = { us: 0xff7a3a, them: 0x5b9bff }, MINE = 0xff6fdc;
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 const bump = (t: number, a: number, peak: number, b: number) => (t <= a || t >= b ? 0 : ease(t < peak ? (t - a) / (peak - a) : (b - t) / (b - peak)));
 
-type Actor = { p: PlayerInPlay; fig: Figure; steps: Step[]; plate: T.Sprite; ring: T.Mesh; route: T.Group; mat: T.ShaderMaterial; number: string; name: string; key: string };
+type Actor = { p: PlayerInPlay; fig: Figure; steps: Step[]; plate: T.Sprite; ring: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>; foot: T.Mesh; beam: T.Mesh; route: T.Group; mat: T.ShaderMaterial; number: string; name: string; key: string };
 type View = { pos: T.Vector3; look: T.Vector3; up: T.Vector3; fov: number };
 
 type Label = { tex: T.Texture; ratio: number };
-/** A name plate. `side` adds a second, differently coloured part, used for yards of space. */
+/** A name plate with a small pointer below. `side` adds a second, differently coloured part, used for yards of space. */
 function label(text: string, bg: string, side?: { text: string; bg: string; ink: string }): Label {
-  const c = document.createElement('canvas'), g = c.getContext('2d')!, font = '700 46px "Barlow Condensed", sans-serif'; g.font = font;
-  const w1 = Math.max(74, Math.ceil(g.measureText(text).width) + 34), w2 = side ? Math.ceil(g.measureText(side.text).width) + 28 : 0, w = w1 + w2; c.width = w; c.height = 64;
-  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.beginPath(); g.roundRect(2, 2, w - 4, 60, 14); g.save(); g.clip();
-  g.fillStyle = bg; g.fillRect(0, 0, w1, 64); if (side) { g.fillStyle = side.bg; g.fillRect(w1, 0, w2, 64); } g.restore();
-  g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.9)'; g.stroke(); g.fillStyle = '#fff'; g.fillText(text, w1 / 2, 35); if (side) { g.fillStyle = side.ink; g.fillText(side.text, w1 + w2 / 2 - 2, 35); }
-  const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = T.LinearFilter; return { tex, ratio: w / 64 };
+  const c = document.createElement('canvas'), g = c.getContext('2d')!, font = '700 48px "Barlow Condensed", sans-serif', H = 80, P = 6; g.font = font;
+  const w1 = Math.max(66, Math.ceil(g.measureText(text).width) + 34), w2 = side ? Math.ceil(g.measureText(side.text).width) + 28 : 0, w = w1 + w2 + 2 * P, tip = P + w1 / 2; c.width = w; c.height = H;
+  const shape = () => { g.beginPath(); g.roundRect(P, P, w1 + w2, 56, 15); g.moveTo(tip - 10, 61); g.lineTo(tip, 73); g.lineTo(tip + 10, 61); g.closePath(); };
+  g.shadowColor = 'rgba(0,16,8,.6)'; g.shadowBlur = 6; g.shadowOffsetY = 1; g.fillStyle = bg; shape(); g.fill(); g.shadowColor = 'transparent';
+  if (side) { g.save(); g.beginPath(); g.roundRect(P, P, w1 + w2, 56, 15); g.clip(); g.fillStyle = side.bg; g.fillRect(P + w1, 0, w2 + P, 70); g.restore(); }
+  const shine = g.createLinearGradient(0, P, 0, 62); shine.addColorStop(0, 'rgba(255,255,255,.2)'); shine.addColorStop(0.5, 'rgba(255,255,255,0)'); g.fillStyle = shine; g.beginPath(); g.roundRect(P, P, w1, 56, side ? [15, 0, 0, 15] : 15); g.fill();
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(text, P + w1 / 2, 37); if (side) { g.fillStyle = side.ink; g.fillText(side.text, P + w1 + w2 / 2 - 2, 37); }
+  const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = T.LinearFilter; return { tex, ratio: w / H };
 }
 const sprite = (l: Label) => { const s = new T.Sprite(new T.SpriteMaterial({ map: l.tex, depthTest: false, sizeAttenuation: false, toneMapped: false, fog: false })); s.userData.ratio = l.ratio; s.center.set(0.5, 0); return s; };
 
-/** A flat strip on the grass. The part already run is solid, the rest faint. */
+/** A flat strip on the grass. The part already run glows, the part to come is a faint dashed line. */
 function ribbon(pts: { v: T.Vector3; t: number }[], width: number, mat: T.Material, arrow = true) {
-  const pos: number[] = [], time: number[] = [], idx: number[] = [];
+  const pos: number[] = [], time: number[] = [], edge: number[] = [], long: number[] = [], idx: number[] = []; let len = 0; width *= 1.5; // the edges fade out, so the visible line keeps its width
   pts.forEach((p, i) => {
-    const a = pts[Math.max(0, i - 1)].v, b = pts[Math.min(pts.length - 1, i + 1)].v, d = b.clone().sub(a).setY(0).normalize(), nx = -d.z * width / 2, nz = d.x * width / 2;
-    pos.push(p.v.x + nx, p.v.y, p.v.z + nz, p.v.x - nx, p.v.y, p.v.z - nz); time.push(p.t, p.t);
+    const a = pts[Math.max(0, i - 1)].v, b = pts[Math.min(pts.length - 1, i + 1)].v, d = b.clone().sub(a).setY(0).normalize(), nx = -d.z * width / 2, nz = d.x * width / 2; if (i) len += p.v.distanceTo(a);
+    pos.push(p.v.x + nx, p.v.y, p.v.z + nz, p.v.x - nx, p.v.y, p.v.z - nz); time.push(p.t, p.t); edge.push(1, -1); long.push(len, len);
     if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
   });
   if (arrow && pts.length > 3) {
-    const e = pts[pts.length - 1], d = e.v.clone().sub(pts[pts.length - 4].v).setY(0).normalize(), w = width * 1.9, n = pos.length / 3;
-    pos.push(e.v.x - d.z * w, e.v.y, e.v.z + d.x * w, e.v.x + d.z * w, e.v.y, e.v.z - d.x * w, e.v.x + d.x * w * 1.7, e.v.y, e.v.z + d.z * w * 1.7); time.push(e.t, e.t, e.t); idx.push(n, n + 1, n + 2);
+    const e = pts[pts.length - 1], d = e.v.clone().sub(pts[pts.length - 4].v).setY(0).normalize(), w = width * 1.45, n = pos.length / 3;
+    pos.push(e.v.x - d.z * w, e.v.y, e.v.z + d.x * w, e.v.x + d.z * w, e.v.y, e.v.z - d.x * w, e.v.x + d.x * w * 1.7, e.v.y, e.v.z + d.z * w * 1.7); time.push(e.t, e.t, e.t); edge.push(0, 0, 0); long.push(0, 0, 0); idx.push(n, n + 1, n + 2);
   }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('aT', new T.Float32BufferAttribute(time, 1)); g.setIndex(idx);
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('aT', new T.Float32BufferAttribute(time, 1)); g.setAttribute('aE', new T.Float32BufferAttribute(edge, 1)); g.setAttribute('aL', new T.Float32BufferAttribute(long, 1)); g.setIndex(idx);
   const m = new T.Mesh(g, mat); m.frustumCulled = false; return m;
 }
-const ribbonMat = (color: number, faint = 0.26, solid = 0.95) => new T.ShaderMaterial({
-  transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uT: { value: 0 }, uC: { value: new T.Color(color) }, uF: { value: faint }, uS: { value: solid } },
-  vertexShader: 'attribute float aT; varying float vT; void main(){ vT=aT; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader: 'uniform float uT,uF,uS; uniform vec3 uC; varying float vT; void main(){ gl_FragColor=vec4(uC, vT<=uT ? uS : uF); if(gl_FragColor.a<.01) discard;\n#include <colorspace_fragment>\n}',
+/** `fade` is how quickly the line dims behind the runner; it never drops below `rest`. */
+const ribbonMat = (color: number, faint = 0.3, solid = 0.95, fade = 0.9, rest = 0.62) => new T.ShaderMaterial({
+  transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uT: { value: 0 }, uC: { value: new T.Color(color) }, uF: { value: faint }, uS: { value: solid }, uK: { value: fade }, uR: { value: rest } },
+  vertexShader: 'attribute float aT,aE,aL; varying float vT,vE,vL; void main(){ vT=aT; vE=aE; vL=aL; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `uniform float uT,uF,uS,uK,uR; uniform vec3 uC; varying float vT,vE,vL;
+    void main(){ float side=1.-smoothstep(.5,1.,abs(vE)), now=exp(-max(0.,uT-vT)*uK), dash=smoothstep(.0,.08,fract(vL*1.35))*(1.-smoothstep(.56,.64,fract(vL*1.35)));
+      if(vL==0.) dash=1.; vec3 c=mix(uC,vec3(1.),vT<=uT ? .45*now*(1.-abs(vE)) : 0.);
+      gl_FragColor=vec4(c, side*(vT<=uT ? uS*mix(uR,1.,now) : uF*dash)); if(gl_FragColor.a<.01) discard;\n#include <colorspace_fragment>\n}`,
 });
 
 /** The field with world units in yards: x along the field, z toward the camera side, y up. */
@@ -78,12 +85,14 @@ export class Scene3D {
     this.gl.toneMapping = T.NeutralToneMapping; this.gl.toneMappingExposure = 1.02;
     this.gl.domElement.setAttribute('role', 'img'); this.gl.domElement.setAttribute('aria-label', '3D replay of the play');
     host.prepend(this.gl.domElement);
-    this.scene.fog = new T.Fog(0xcfe0e4, 70, 260);
-    this.scene.add(new T.HemisphereLight(0xdfeeff, 0x5d7a4c, 1.7), this.sun, this.sun.target, this.group, this.air, this.mine, this.ball);
+    // A weak cool light from behind separates the players from the grass.
+    const back = new T.DirectionalLight(0xbcdcff, 0.9); back.position.set(30, 16, -40);
+    this.scene.fog = new T.Fog(HAZE, 60, 300);
+    this.scene.add(new T.HemisphereLight(0xd6e8ff, 0x6d8450, 1.75), this.sun, back, this.sun.target, this.group, this.air, this.mine, this.ball);
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.02; this.sun.shadow.radius = 3;
-    this.surroundings(); this.turf();
+    this.scene.add(sky(field.length / 2), ground(field, proj.teamName), surroundings(field));
     this.orbit = new OrbitControls(this.cam, this.gl.domElement);
-    Object.assign(this.orbit, { maxPolarAngle: Math.PI / 2 - 0.04, minDistance: 3, maxDistance: 85, enableDamping: !this.calm, dampingFactor: 0.09 });
+    Object.assign(this.orbit, { maxPolarAngle: Math.PI / 2 - 0.04, minDistance: 3, maxDistance: 60, enableDamping: !this.calm, dampingFactor: 0.09 });
     this.orbit.addEventListener('change', () => { this.dirty = true; });
     this.picking();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host);
@@ -93,43 +102,6 @@ export class Scene3D {
 
   private at = (x: number, y: number, h = 0) => new T.Vector3(x, h, this.field.width / 2 - y);
   private spot = (p: Pt, h = 0) => this.at(p.x, p.y, h);
-
-  private surroundings() {
-    const L = this.field.length, sky = new T.SphereGeometry(300, 24, 12), top = new T.Color(0x5f9fcb), low = new T.Color(0xd9e8ea), c: number[] = [];
-    for (let i = 0; i < sky.attributes.position.count; i++) { const q = low.clone().lerp(top, clamp(sky.attributes.position.getY(i) / 170) ** 0.7); c.push(q.r, q.g, q.b); }
-    sky.setAttribute('color', new T.Float32BufferAttribute(c, 3));
-    const dome = new T.Mesh(sky, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, toneMapped: false })); dome.position.set(L / 2, 0, 0); this.scene.add(dome);
-    // A quiet line of trees gives the eye something to judge distance by.
-    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, n = 260, m = new T.Matrix4(), col = new T.Color();
-    const crowns = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), n);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + rnd() * 0.04, r = 1 + rnd() * 0.3, s = 2.2 + rnd() * 2.4;
-      m.makeScale(s * 1.15, s * (0.9 + rnd() * 0.6), s).setPosition(L / 2 + Math.cos(a) * (L / 2 + 78) * r, s * 0.6, Math.sin(a) * 104 * r);
-      crowns.setMatrixAt(i, m); crowns.setColorAt(i, col.setHSL(0.26 + rnd() * 0.07, 0.2 + rnd() * 0.1, 0.24 + rnd() * 0.09));
-    }
-    this.scene.add(crowns);
-  }
-
-  private turf() {
-    const f = this.field, k = Math.min(40, 4096 / (f.length + 14)), c = document.createElement('canvas'), M = 7; c.width = Math.floor((f.length + 2 * M) * k); c.height = Math.floor((f.width + 2 * M) * k);
-    const g = c.getContext('2d')!, X = (x: number) => (x + M) * k, Y = (y: number) => (f.width - y + M) * k;
-    g.fillStyle = '#547a45'; g.fillRect(0, 0, c.width, c.height);
-    for (let x = 0; x < f.length; x += 5) { const w = Math.min(5, f.length - x); g.fillStyle = x < f.endzone || x >= f.length - f.endzone ? ((x / 5) % 2 ? '#2f5f49' : '#2b5843') : (x / 5) % 2 ? '#66904f' : '#5c8548'; g.fillRect(X(x), Y(f.width), w * k + 1, f.width * k); }
-    let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < 26000; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(255,255,190,.05)' : 'rgba(0,30,0,.07)'; const s = 1 + rnd() * 5; g.fillRect(rnd() * c.width, rnd() * c.height, s, s * (0.5 + rnd())); }
-    g.strokeStyle = 'rgba(255,255,255,.94)'; g.lineWidth = 0.12 * k; g.strokeRect(X(0), Y(f.width), f.length * k, f.width * k);
-    const v = (x: number, a = 0, b = f.width) => { g.beginPath(); g.moveTo(X(x), Y(a)); g.lineTo(X(x), Y(b)); g.stroke(); };
-    [f.endzone, f.length / 2, f.length - f.endzone].forEach((x) => v(x));
-    g.setLineDash([0.6 * k, 0.6 * k]); g.lineWidth = 0.1 * k; [f.endzone + 5, f.length - f.endzone - 5].forEach((x) => v(x)); g.setLineDash([]);
-    const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 16;
-    const b = document.createElement('canvas'); b.width = b.height = 128; const bg = b.getContext('2d')!; for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) { const q = Math.floor(90 + rnd() * 165); bg.fillStyle = `rgb(${q},${q},${q})`; bg.fillRect(x, y, 1, 1); }
-    const rough = new T.CanvasTexture(b); rough.wrapS = rough.wrapT = T.RepeatWrapping; rough.repeat.set((f.length + 2 * M) / 2.2, (f.width + 2 * M) / 2.2); rough.anisotropy = 8;
-    const turf = new T.Mesh(new T.PlaneGeometry(f.length + 2 * M, f.width + 2 * M), new T.MeshStandardMaterial({ map: tex, bumpMap: rough, bumpScale: 1.6, roughness: 1 })); turf.rotation.x = -Math.PI / 2; turf.position.set(f.length / 2, 0, 0); turf.receiveShadow = true;
-    const out = new T.Mesh(new T.CircleGeometry(290, 48), new T.MeshStandardMaterial({ color: 0x547a45, roughness: 1 })); out.rotation.x = -Math.PI / 2; out.position.set(f.length / 2, -0.04, 0);
-    this.scene.add(turf, out);
-    const cone = new T.CylinderGeometry(0.035, 0.17, 0.46, 16), foot = new T.BoxGeometry(0.42, 0.04, 0.42), mat = new T.MeshStandardMaterial({ color: 0xff6a13, roughness: 0.6 });
-    for (const x of [0, f.endzone, f.length / 2, f.length - f.endzone, f.length]) for (const y of [0, f.width]) { const m = new T.Mesh(cone, mat), n = new T.Mesh(foot, mat); m.position.copy(this.at(x, y, 0.25)); n.position.copy(this.at(x, y, 0.02)); m.castShadow = true; this.scene.add(m, n); }
-  }
 
   /** Painted on the grass, readable from the camera's side of the field. */
   private paint(text: string, x: number, z: number, size: number, color: string) {
@@ -143,24 +115,26 @@ export class Scene3D {
     const { play, los } = info, dir = play.dir, f = this.field, half = f.width / 2, m = play.moments, snap = m.snap ?? play.start, end = m.pull ?? play.end;
     const strip = (x: number, color: number, w: number, o = 1) => { const l = new T.Mesh(new T.PlaneGeometry(w, f.width), new T.MeshBasicMaterial({ color, transparent: o < 1, opacity: o, depthWrite: false })); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.015, 0); this.group.add(l); };
     if (los !== null) {
-      strip(los, 0xffd21a, 0.16);
+      strip(los, 0xffd21a, 0.6, 0.16); strip(los, 0xffd21a, 0.15);
       for (let d = 5; d <= 25; d += 5) { const x = los + dir * d; if (x < 0.5 || x > f.length - 0.5) break; for (const z of [half - 0.35, -half + 0.35]) { const tick = new T.Mesh(new T.PlaneGeometry(0.1, 0.7), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false })); tick.rotation.x = -Math.PI / 2; tick.position.set(x, 0.015, z); this.group.add(tick); } this.paint(String(d), x, half - 1.6, 1.25, 'rgba(255,255,255,.62)'); this.paint(String(d), x, -half + 1.6, 1.25, 'rgba(255,255,255,.62)'); }
       const gain = play.toGo ? los + dir * play.toGo : null, goal = dir > 0 ? f.length - f.endzone : f.endzone;
-      if (gain !== null && Math.abs(gain - goal) > 0.6 && (goal - gain) * dir > 0) { strip(gain, 0xffffff, 0.22, 0.75); this.paint('1st down', gain, half + 1, 1.1, '#fff'); }
+      if (gain !== null && Math.abs(gain - goal) > 0.6 && (goal - gain) * dir > 0) { strip(gain, 0xffffff, 0.7, 0.13); strip(gain, 0xffffff, 0.18, 0.85); this.paint('1st down', gain, half + 1, 1.1, '#fff'); }
     }
     this.actors = info.players.map((p) => {
       const who = this.proj.players.find((q) => q.id === p.id), number = who?.number || '?', fig = new Figure(KITS[p.side], number);
       const plate = sprite(this.plate(number, p.side)); plate.renderOrder = 10;
-      const ring = new T.Mesh(new T.RingGeometry(0.55, 0.72, 40), new T.MeshBasicMaterial({ color: 0xffd21a, transparent: true, opacity: 0.95, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
+      const flat = (map: T.Texture, size: number, y: number, o: T.MeshBasicMaterialParameters = {}) => { const m = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, ...o })); m.rotation.x = -Math.PI / 2; m.position.y = y; return m; };
+      const pic = groundMarks(), foot = flat(pic.shadow, 1.5, 0.018), ring = flat(pic.ring, 1.55, 0.03, { color: RING[p.side], toneMapped: false });
+      const beam = new T.Mesh(new T.CylinderGeometry(0.62, 0.62, 2.7, 28, 1, true).translate(0, 1.35, 0), new T.MeshBasicMaterial({ map: pic.beam, color: 0xffd21a, transparent: true, opacity: 0.5, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, toneMapped: false })); beam.visible = false;
       const mat = ribbonMat(ROUTE[p.side]), route = new T.Group();
-      this.group.add(fig.root, plate, ring, route);
-      return { p, fig, steps: [], plate, ring, route, mat, number, name: who ? `${number === '?' ? '' : `${number} `}${who.name}` : 'Unnamed', key: '' };
+      this.group.add(fig.root, plate, foot, ring, beam, route);
+      return { p, fig, steps: [], plate, ring, foot, beam, route, mat, number, name: who ? `${number === '?' ? '' : `${number} `}${who.name}` : 'Unnamed', key: '' };
     });
     for (const _ of this.actors) { const mat = new T.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }), line = new T.Mesh(new T.PlaneGeometry(1, 0.13).rotateX(-Math.PI / 2), mat); line.visible = false; this.group.add(line); this.gaps.push({ line, mat }); }
     this.routesOnGrass(); this.wire(info);
     const xs = info.players.flatMap((q) => between(q.path, snap, end).map((s) => s.x)), mid = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : f.length / 2;
-    this.sun.target.position.set(mid, 0, 0); this.sun.position.set(mid - 16, 38, 22); const w = Math.max(24, xs.length ? (Math.max(...xs) - Math.min(...xs)) / 2 + 6 : 24);
-    Object.assign(this.sun.shadow.camera, { left: -w, right: w, top: 24, bottom: -24, near: 5, far: 90 }); this.sun.shadow.camera.updateProjectionMatrix();
+    this.sun.target.position.set(mid, 0, 0); this.sun.position.copy(SUN).setX(mid + SUN.x); const w = Math.max(24, xs.length ? (Math.max(...xs) - Math.min(...xs)) / 2 + 6 : 24);
+    Object.assign(this.sun.shadow.camera, { left: -w, right: w, top: 24, bottom: -24, near: 5, far: 95 }); this.sun.shadow.camera.updateProjectionMatrix();
     this.freeSet = false; this.resize();
   }
 
@@ -213,10 +187,10 @@ export class Scene3D {
     const land = m.catch ?? m.throw + 0.9, a = ballAt(info, m.throw + 1e-3, this.field), b = ballAt(info, land - 1e-3, this.field); if (!a || !b || a.k === undefined) return;
     this.poseAll(m.throw - 1e-3); const passer = this.actors.find((q) => q.p.id === info.play.passerId), start = passer ? passer.fig.hand(1) : this.spot(a, a.z);
     const stop = this.spot(b, b.z), A = start.clone().sub(this.spot(a, a.z)), pts: { v: T.Vector3; t: number }[] = [];
-    this.flight = { a: A, b: new T.Vector3(), mesh: null!, mat: ribbonMat(0xffffff, 0.16, 0.7) };
+    this.flight = { a: A, b: new T.Vector3(), mesh: null!, mat: ribbonMat(0xfff3c4, 0.2, 0.95, 3.2, 0.16) };
     for (let i = 0; i <= 40; i++) { const t = m.throw + ((land - m.throw) * i) / 40, q = ballAt(info, Math.min(land - 1e-3, Math.max(m.throw + 1e-3, t)), this.field); if (q) pts.push({ v: this.spot(q, q.z).addScaledVector(A, 1 - (q.k ?? 1)), t }); }
     // Two crossed strips, so the curve can be seen from every side.
-    const curve = new T.CatmullRomCurve3(pts.map((p) => p.v)), tube = new T.TubeGeometry(curve, 60, 0.035, 6), n = tube.attributes.position.count, time = new Float32Array(n);
+    const curve = new T.CatmullRomCurve3(pts.map((p) => p.v)), tube = new T.TubeGeometry(curve, 60, 0.045, 6), n = tube.attributes.position.count, time = new Float32Array(n);
     for (let i = 0; i < n; i++) time[i] = m.throw + (land - m.throw) * (Math.floor(i / 7) / 60);
     tube.setAttribute('aT', new T.BufferAttribute(time, 1)); this.flight.mesh = new T.Mesh(tube, this.flight.mat); this.air.add(this.flight.mesh);
     const spot = new T.Mesh(new T.RingGeometry(0.35, 0.45, 32), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false })); spot.rotation.x = -Math.PI / 2; spot.position.set(stop.x, 0.025, stop.z); spot.name = 'landing'; this.air.add(spot);
@@ -359,8 +333,15 @@ export class Scene3D {
     const far = this.cam.position.distanceTo(pos); this.ball.scale.setScalar(clamp(far / 16, 1, 1.7) * (ball.by ? 0.95 : 1.1)); // slightly larger from afar, so it can be followed
   }
 
+  /** On a slow graphics chip a very sharp screen is drawn at normal sharpness, so the play keeps moving smoothly. */
+  private slow = 0; private drawn = 0;
+  private keepUp() {
+    const now = performance.now(), gap = now - this.drawn; this.drawn = now; if (gap > 250 || this.gl.getPixelRatio() <= 1) return;
+    this.slow = gap > 30 ? this.slow + 1 : Math.max(0, this.slow - 1); if (this.slow > 24) { this.slow = 0; this.gl.setPixelRatio(Math.max(1, this.gl.getPixelRatio() - 0.5)); }
+  }
+
   private draw() {
-    if (!this.info || !this.W) return;
+    if (!this.info || !this.W) return; this.keepUp();
     this.dirty = false; const { t, cam, info } = this, p = info.play;
     if ((this.mode !== 'free' && this.mode !== 'roam') || this.move) {
       const v = this.mode === 'free' || this.mode === 'roam' ? null : this.view(t);
@@ -384,13 +365,14 @@ export class Scene3D {
     for (const a of this.actors) {
       const me = a.p.id === this.follow, offence = a.p.side === p.offense, eyes = this.mode === 'eyes' && me;
       if (eyes) a.fig.root.visible = false;
-      a.ring.visible = me && !eyes && this.mode !== 'follow'; a.ring.position.set(a.fig.root.position.x, 0.03, a.fig.root.position.z);
+      const at = a.fig.root.position, big = me ? 1.22 : 1; a.foot.visible = a.fig.root.visible; a.ring.visible = a.fig.root.visible; a.beam.visible = me && !eyes && this.mode !== 'follow' && this.mode !== 'above';
+      a.foot.position.set(at.x, 0.018, at.z); a.ring.position.set(at.x, 0.03, at.z); a.beam.position.copy(at); a.ring.scale.set(big, big, 1); a.ring.material.color.set(me ? 0xffd21a : RING[a.p.side]); a.ring.material.opacity = me ? 1 : a.fig.solid ? 0.62 : 0.25;
       a.route.visible = !eyes && (this.routes === 'all' || (this.routes === 'offence' && offence && (a.p.id !== p.passerId || p.result === 'run')) || (me && this.routes !== 'none')); a.mat.uniforms.uT.value = Math.min(t, this.version?.from[a.p.id] ?? t);
-      const dim = this.follow && !me && this.mode !== 'eyes' ? 0.55 : 1; a.mat.uniforms.uS.value = 0.95 * dim; a.mat.uniforms.uF.value = 0.26 * dim; (a.mat.uniforms.uC.value as T.Color).set(me ? 0xffd21a : ROUTE[a.p.side]);
+      const dim = this.follow && !me && this.mode !== 'eyes' ? 0.55 : 1; a.mat.uniforms.uS.value = 0.95 * dim; a.mat.uniforms.uF.value = 0.42 * dim; (a.mat.uniforms.uC.value as T.Color).set(me ? 0xffd21a : ROUTE[a.p.side]);
       const yards = space.find((q) => q.id === a.p.id)?.yards, text = me ? a.name : a.number, key = `${text}|${yards?.toFixed(1) ?? ''}`;
       if (key !== a.key) { a.key = key; const l = this.plate(text, a.p.side, yards); a.plate.material.map = l.tex; a.plate.userData.ratio = l.ratio; }
       a.plate.visible = a.fig.root.visible; a.plate.material.opacity = near.size && !near.has(a.p.id) && !offence ? 0.45 : 1; a.plate.material.transparent = true;
-      a.plate.position.copy(a.fig.root.position).setY(2.1);
+      a.plate.position.copy(a.fig.root.position).setY(2.06);
     }
     this.mine.children.forEach((o) => { ((o as T.Mesh).material as T.ShaderMaterial).uniforms.uT.value = this.board ? 1e9 : t; });
     if (this.flight) { this.flight.mat.uniforms.uT.value = t; const on = t > (p.moments.throw ?? 0) - 0.02 && t < (p.moments.catch ?? p.moments.throw! + 0.9) + (this.mode === 'follow' || this.mode === 'eyes' ? 0 : 0.8); this.flight.mesh.visible = on; const l = this.air.getObjectByName('landing'); if (l) l.visible = on && t < (p.moments.catch ?? p.moments.throw! + 0.9); }
@@ -400,11 +382,11 @@ export class Scene3D {
 
   /** Keep labels one size on screen and lift the ones that would cover each other. */
   private arrange() {
-    const { cam } = this, unit = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.H, tall = clamp(this.H * 0.045, 17, 26), done: { x: number; y: number; w: number }[] = [], v = V();
+    const { cam } = this, unit = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.H, tall = clamp(this.H * 0.052, 22, 32), done: { x: number; y: number; w: number }[] = [], v = V();
     const place = (s: T.Sprite, h: number) => {
       const w = h * s.userData.ratio; s.scale.set(w * unit, h * unit, 1); v.copy(s.position).project(cam); if (v.z > 1) { s.visible = false; return; }
       const x = (v.x * this.W) / 2; let y = (v.y * this.H) / 2, up = 0;
-      for (let i = 0; i < 4; i++) { const hit = done.find((d) => Math.abs(d.x - x) < (d.w + w) / 2 && Math.abs(d.y - y) < h + 1); if (!hit) break; const d = hit.y + h + 2 - y; up += d; y += d; }
+      for (let i = 0; i < 4; i++) { const hit = done.find((d) => Math.abs(d.x - x) < (d.w + w) / 2 && Math.abs(d.y - y) < h * 0.8); if (!hit) break; const d = hit.y + h * 0.82 - y; up += d; y += d; }
       s.center.y = (this.mode === 'above' ? 0.5 : 0) - up / h; done.push({ x, y, w });
     };
     this.actors.filter((a) => a.plate.visible).sort((a, b) => a.fig.root.position.distanceToSquared(cam.position) - b.fig.root.position.distanceToSquared(cam.position)).forEach((a) => place(a.plate, tall));

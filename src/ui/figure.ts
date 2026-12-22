@@ -5,8 +5,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const THIGH = 0.47, SHIN = 0.45, ANKLE = 0.08, UPPER = 0.31, FORE = 0.29;
 export type Kit = { shirt: string; dark: string; shorts: string; socks: string };
 export const KITS: Record<'us' | 'them', Kit> = {
-  us: { shirt: '#d9480f', dark: '#9c3005', shorts: '#23272f', socks: '#d9480f' },
-  them: { shirt: '#2563c9', dark: '#173f86', shorts: '#eceeea', socks: '#2563c9' },
+  us: { shirt: '#e2500f', dark: '#a63406', shorts: '#23272f', socks: '#e2500f' },
+  them: { shirt: '#2a69d4', dark: '#173f86', shorts: '#eef0ec', socks: '#2a69d4' },
 };
 // One neutral skin tone for everybody, because the app does not know what anyone looks like.
 const SKIN = '#b57f5e', HAIR = '#2a211c', SHOE = '#17191c';
@@ -36,7 +36,7 @@ function shapes(k: Kit): Shapes {
     thigh: join(ball(0.108, k.shorts), limb(0.3, 0.108, 0.112, k.shorts), limb(THIGH, 0.088, 0.06, SKIN)),
     shin: join(ball(0.061, SKIN), limb(SHIN, 0.062, 0.042, SKIN), ball(0.062, SKIN, 0, -0.13, -0.018, 0.92, 1.7, 0.95), limb(0.21, 0.052, 0.046, k.socks, SHIN - 0.21)),
     foot: join(tint(new T.CapsuleGeometry(0.052, 0.17, 4, 10).rotateX(Math.PI / 2).scale(0.95, 0.85, 1).translate(0, -0.035, 0.065), SHOE), tint(new T.BoxGeometry(0.09, 0.022, 0.26).translate(0, -0.071, 0.065), '#e9ecea')),
-    flag: tint(new T.PlaneGeometry(0.075, 0.4, 1, 1).translate(0, -0.2, 0), '#ffd21a'),
+    flag: tint(new T.PlaneGeometry(0.09, 0.42, 1, 1).translate(0, -0.21, 0), '#ffd21a'),
   };
   cache.set(k, s); return s;
 }
@@ -44,10 +44,12 @@ function shapes(k: Kit): Shapes {
 function jersey(k: Kit, number: string) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
   const g = c.getContext('2d')!; g.fillStyle = k.shirt; g.fillRect(0, 0, 1024, 512);
-  g.fillStyle = k.dark; for (const u of [256, 768]) g.fillRect(u - 34, 120, 68, 392); // side panels
-  g.fillRect(0, 0, 1024, 46);
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const write = (x: number, y: number, size: number) => { g.save(); g.translate(x, y); g.scale(0.86, 1); g.font = `700 ${size}px "Barlow Condensed", sans-serif`; g.fillText(number, 0, 0, 330); g.restore(); };
+  // Folds in the cloth, then side panels with a white edge, a collar and a hem.
+  for (let i = 0; i < 26; i++) { const x = (i * 397) % 1024, w = 26 + ((i * 53) % 40), f = g.createLinearGradient(x, 0, x + w, 0), a = i % 2 ? '0,0,0' : '255,255,255'; f.addColorStop(0, `rgba(${a},0)`); f.addColorStop(0.5, `rgba(${a},.075)`); f.addColorStop(1, `rgba(${a},0)`); g.fillStyle = f; g.fillRect(x, 60, w, 452); }
+  for (const u of [256, 768]) { g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(u - 41, 120, 82, 392); g.fillStyle = k.dark; g.fillRect(u - 34, 120, 68, 392); }
+  g.fillStyle = k.dark; g.fillRect(0, 0, 1024, 40); g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(0, 40, 1024, 8);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const write = (x: number, y: number, size: number) => { g.save(); g.translate(x, y); g.scale(0.86, 1); g.font = `700 ${size}px "Barlow Condensed", sans-serif`; g.strokeStyle = k.dark; g.lineWidth = size * 0.075; g.strokeText(number, 0, 0, 330); g.fillStyle = '#fff'; g.fillText(number, 0, 0, 330); g.restore(); };
   write(512, 282, 290); write(0, 300, 210); write(1024, 300, 210);
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
 }
@@ -96,6 +98,8 @@ export class Figure {
   }
 
   hand(side: 1 | -1, out = V()) { return this.arms.find((a) => a.side === side)!.hand.getWorldPosition(out); }
+
+  get solid() { return this.shown === 1; }
 
   /** Players who were not followed at this moment are drawn see-through. */
   fade(o: number) {

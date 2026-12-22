@@ -3,7 +3,9 @@ import { fieldMap, landmarks, onField, wellSpread } from '../core/homography';
 import { playInfo } from '../core/analyze';
 import { uid, RESULTS, type Drawing, type Game, type Mapping, type Moment, type Play, type Project, type Pt, type Result, type Side, type Track } from '../core/types';
 import { cameraMoved, getEngine, grayFrame, packGray, suggestTracks, type Progress, type Shirts } from '../detect/client';
-import { clock, Jersey, Modal, outcome, playNumber, Seg, who } from './bits';
+import { clock, Jersey, Modal, outcome, playNumber, playTitle, Seg, who } from './bits';
+import { Thumb } from './charts';
+import { Icon, PlayIcon } from './icons';
 import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, useJob } from './auto';
 import { viewMap } from '../core/view';
 import { canUndo, edit, editPlay, go, href, undo, useStore } from './store';
@@ -29,16 +31,27 @@ export function Film({ q }: { q: URLSearchParams }) {
   const proj = useStore();
   const game = proj.games.find((g) => g.id === q.get('game')) ?? proj.games.find((g) => g.id === proj.plays.find((p) => p.id === q.get('play'))?.gameId) ?? proj.games[proj.games.length - 1];
   const [adding, setAdding] = useState(false);
-  if (!game) return <><div class="top"><h1>Film room</h1></div><div class="panel empty"><h2>Add your first game</h2><p>Give the game a name, then choose the video file. The video stays on this computer.</p><button class="btn go big" onClick={() => setAdding(true)}>Add a game</button>{adding && <GameForm onClose={() => setAdding(false)} />}</div></>;
+  if (!game) return <><div class="top"><h1>Film room</h1></div><div class="stack" style="max-width:760px"><DropVideo /><p class="muted">Rather set up the game first? <button class="link" onClick={() => setAdding(true)}>Add a game</button>, then choose its video.</p></div>{adding && <GameForm onClose={() => setAdding(false)} />}</>;
   return (
     <>
       <div class="top"><h1>Film room</h1><div class="row">
-        <label class="row small muted">Game <select class="in" style="width:auto;max-width:300px" value={game.id} onChange={(e) => go('film', { game: e.currentTarget.value })}>{proj.games.map((g) => <option value={g.id} key={g.id}>{g.name}</option>)}</select></label>
-        <button class="btn" onClick={() => setAdding(true)}>Add a game</button></div></div>
+        <label class="row small muted">Game <select class="in" style="width:auto;max-width:320px" value={game.id} onChange={(e) => go('film', { game: e.currentTarget.value })}>{proj.games.map((g) => <option value={g.id} key={g.id}>{g.name}</option>)}</select></label>
+        <button class="btn" onClick={() => setAdding(true)}><Icon n="plus" />Add a game</button></div></div>
       {adding && <GameForm onClose={() => setAdding(false)} />}
       <Room key={game.id} proj={proj} game={game} playId={q.get('play') ?? undefined} at={q.get('t')} startTab={q.get('step') as Tab | null} />
     </>
   );
+}
+
+/** A video chosen before its game exists. It is opened as soon as the new game's page appears. */
+let waiting: { game: string; file: File } | null = null;
+/** One step from a video file to a new game. */
+export function DropVideo() {
+  const [over, setOver] = useState(false), input = useRef<HTMLInputElement>(null);
+  const take = (file?: File) => { if (!file) return; const id = uid(), date = new Date(file.lastModified || Date.now()).toISOString().slice(0, 10); waiting = { game: id, file }; edit((p) => { p.games.push({ id, name: `Game on ${date}`, date, opponent: '', mappings: [] }); }); go('film', { game: id }); };
+  return <div class={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer?.files[0]); }}>
+    <Icon n="upload" s={40} /><h2>Drop your game video here</h2><p class="muted">The app finds the plays, follows the players and builds a 3D replay of each one. The video stays on this computer.</p>
+    <input ref={input} type="file" accept="video/*,.mp4,.mov,.m4v,.webm" class="sr" aria-label="Choose a game video" onChange={(e) => take(e.currentTarget.files?.[0])} /><button class="btn go big" onClick={() => input.current?.click()}>Choose a video</button></div>;
 }
 
 function GameForm({ onClose }: { onClose: () => void }) {
@@ -66,8 +79,9 @@ export function OpenVideo({ game }: { game: Game }) {
       use(s, file.name);
     } catch { setState('bad'); }
   };
+  useEffect(() => { if (waiting?.game === game.id) { const { file } = waiting; waiting = null; void open(file); } }, [game.id]);
   return (
-    <div class="panel empty" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void open(e.dataTransfer?.files[0]); }}>
+    <div class="panel empty" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void open(e.dataTransfer?.files[0]); }}><Icon n="film" s={44} />
       <h2>{game.video ? `Open "${game.video.name}" again` : 'Choose the game video'}</h2>
       <p>{game.video ? 'Browsers cannot keep videos open between visits. Your plays, tags and tracks are saved and will reappear.' : 'Pick a file or drop it here. The app finds the plays, follows the players and builds the 3D replays by itself. The video is read directly from your computer and is never uploaded.'}</p>
       {fresh && <div class="row" style="justify-content:center"><label class="row small">Players on each side <select class="in" style="width:auto" value={String(sizeOf(proj))} onChange={(e) => { const v = Number(e.currentTarget.value); edit((p) => { p.size = v; }); }}>{[4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n}</option>)}</select></label><label class="check small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.currentTarget.checked)} />Find the plays for me</label></div>}
@@ -130,33 +144,49 @@ function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game;
 
   if (!source) return <OpenVideo game={game} />;
   const map = fieldMap(mapping), steps: [Tab, string, boolean][] = [['tag', 'Tag', !!play?.result], ['map', 'Field', !!map], ['track', 'Players', !!play?.tracks.some((t) => t.playerId)], ['notes', 'Notes', !!play && play.comments.length + play.drawings.length > 0]];
+  const at0 = play ? plays.indexOf(play) : -1;
   return (
     <div class="film">
       <div class="stack">
-        <div class="stage">
+        <div class="stage" style={`--a:${source.aspect}`}>
           <Stage {...{ source, play, tab, sel, setSel, mode, pending, mapping, proj, zoom, tool, draft, setDraft, clickAt }} />
           <Controls {...{ source, plays, play, select, zoom, setZoom, mark, start, finish }} />
         </div>
-        <AutoBar proj={proj} game={game} source={source} />
         {!play && plays.length === 0 && !busy && <div class="note"><b>Cut the video into plays.</b> Press "Start of play" just before the snap and "End of play" after the flag pull. Shortcuts: <b>[</b> and <b>]</b>, space to play, arrow keys to step one frame.</div>}
-        <div class="panel"><div class="row between" style="margin-bottom:8px"><h2>Plays</h2><span class="muted small">{plays.length} in this game</span></div>
-          <div class="plist">{plays.map((p) => { const i = playInfo(proj, p); return (
-            <button key={p.id} aria-current={p.id === play?.id} onClick={() => select(p)}><span class={`dot ${p.offense}`} title={p.offense === 'us' ? 'Our ball' : 'Their ball'} /><b class="num">{playNumber(proj, p)}</b>
-              <span class="g">{p.call || 'Unnamed play'}<span class="muted"> · {outcome(proj, i)}</span></span>{p.tracks.length > 0 && <span class="chip">{i.mapped ? `${p.tracks.length} players` : 'Not in yards'}</span>}<span class="muted small num">{clock(p.start)}</span></button>); })}
-            {!plays.length && <p class="muted" style="padding:0 8px">No plays yet.</p>}</div></div>
+        {!play && plays.length > 0 && !busy && <p class="small muted">Pick a play to tag it, name the players or watch it in 3D. To cut a new one, press "Start of play" just before the snap and "End of play" after the flag pull.</p>}
+        {play && <PlayStrip {...{ proj, plays, play, select }} />}
       </div>
-      <div class="panel" style="position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto">
-        {!play ? <div class="empty"><h2>Pick a play</h2><p>Choose one from the list or the timeline, or cut a new one.</p></div> : <>
+      <div class="aside">
+        <AutoBar proj={proj} game={game} source={source} />
+        {!play ? <PlayList {...{ proj, plays, select }} /> : <div class="panel">
+          <div class="row between" style="margin-bottom:12px;flex-wrap:nowrap"><div style="min-width:0"><h2>{playTitle(proj, play)}</h2><span class="small muted">{outcome(proj, playInfo(proj, play))}</span></div><div class="row" style="gap:5px;flex-wrap:nowrap"><button class="btn sq sm" style="width:34px" aria-label="Previous play" disabled={at0 < 1} onClick={() => select(plays[at0 - 1])}><Icon n="left" s={18} /></button><button class="btn sq sm" style="width:34px" aria-label="Next play" disabled={at0 >= plays.length - 1} onClick={() => select(plays[at0 + 1])}><Icon n="right" s={18} /></button>{playInfo(proj, play).mapped && play.tracks.length > 0 && !play.auto && <a class="btn sm go" href={href('replay', { play: play.id })}>Watch in 3D</a>}</div></div>
           <div class="steps" role="tablist">{steps.map(([k, l, ok]) => <button role="tab" key={k} aria-selected={tab === k} onClick={() => { setTab(k); setTool(null); setPending(null); }}>{l}{ok && <span class="ok" aria-label="done"> ✓</span>}</button>)}</div>
           {(tab === 'tag' || tab === 'track') && play.auto && <div style="margin-bottom:12px"><AutoNote game={game} play={play} source={source} /></div>}
           {tab === 'tag' && <TagStep {...{ proj, play, source, select }} />}
           {tab === 'map' && <MapStep {...{ proj, game, play, source, mapping, pending, setPending, next: () => setTab('track') }} />}
           {tab === 'track' && <TrackStep key={play.id} {...{ proj, game, play, source, mapping, sel, setSel, mode, setMode }} />}
           {tab === 'notes' && <NotesStep {...{ proj, play, source, tool, setTool }} />}
-        </>}
+        </div>}
       </div>
     </div>
   );
+}
+
+/** Every play of the game, shown while none is chosen. */
+function PlayList({ proj, plays, select }: { proj: Project; plays: Play[]; select: (p?: Play) => void }) {
+  const [only, setOnly] = useState<'all' | 'us' | 'them'>('all'), l = plays.filter((p) => only === 'all' || p.offense === only), both = plays.some((p) => p.offense === 'us') && plays.some((p) => p.offense === 'them');
+  return <div class="panel stack"><div class="row between"><h2>Plays</h2><span class="muted small">{plays.length} in this game</span></div>
+    {both && <Seg label="Which plays" value={only} options={[['all', 'All'], ['us', 'Our ball'], ['them', 'Their ball']]} onChange={setOnly} />}
+    {!plays.length && <p class="muted">No plays yet. They appear here as soon as they are found or cut.</p>}
+    <div class="plist">{l.map((p) => { const i = playInfo(proj, p); return <button key={p.id} onClick={() => select(p)}><Thumb proj={proj} info={i} /><span class="g"><b class="num">{playNumber(proj, p)}</b> {p.call || 'Unnamed play'}<span class="muted small" style="display:block">{outcome(proj, i)}{p.tracks.length > 0 && !i.mapped ? ', not in yards' : ''}</span></span><span class={`dot ${p.offense}`} title={p.offense === 'us' ? 'Our ball' : 'Their ball'} /><span class="muted small num">{clock(p.start)}</span></button>; })}</div></div>;
+}
+
+/** The same plays in one row under the video, so the chosen play's panel keeps the full height. */
+function PlayStrip({ proj, plays, play, select }: { proj: Project; plays: Play[]; play: Play; select: (p?: Play) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { const b = box.current!, c = b.querySelector<HTMLElement>('[aria-current=true]'); if (c) b.scrollLeft = c.offsetLeft - b.offsetLeft - (b.clientWidth - c.offsetWidth) / 2; }, [play.id, plays.length]);
+  return <div class="strip"><button class="btn all" onClick={() => select()}>All plays<span>{plays.length} in this game</span></button>
+    <div class="cardsx" ref={box}>{plays.map((p) => { const i = playInfo(proj, p); return <button key={p.id} aria-current={p.id === play.id} onClick={() => select(p)}><Thumb proj={proj} info={i} /><span class="t"><b><span class="num">{playNumber(proj, p)}</span> {p.call || 'Unnamed'}</b><span class="small muted">{outcome(proj, i)}</span></span></button>; })}</div></div>;
 }
 
 function Stage(o: { source: Source; play?: Play; tab: Tab; sel: string | null; setSel: (s: string | null) => void; mode: 'pick' | 'trace'; pending: Pt | null; mapping?: Mapping; proj: Project; zoom: number; tool: Drawing['kind'] | null; draft: Pt[] | null; setDraft: (p: Pt[] | null) => void; clickAt: (p: Pt) => void }) {
@@ -233,13 +263,13 @@ function Controls({ source, plays, play, select, zoom, setZoom, mark, start, fin
       </div>
       <div class="row between">
         <div class="row">
-          <button class="btn" onClick={() => (source.playing ? source.pause() : source.play())} style="min-width:78px;justify-content:center">{source.playing ? 'Pause' : 'Play'}</button>
-          <button class="btn" onClick={() => step(source, -1)} aria-label="Back one frame">‹ Frame</button><button class="btn" onClick={() => step(source, 1)} aria-label="Forward one frame">Frame ›</button>
+          <button class="btn play" onClick={() => (source.playing ? source.pause() : source.play())} title={source.playing ? 'Pause (space)' : 'Play (space)'}><PlayIcon on={source.playing} s={21} /><span class="sr">{source.playing ? 'Pause' : 'Play'}</span></button>
+          <button class="btn sq" onClick={() => step(source, -1)} aria-label="Back one frame" title="Back one frame (left arrow)"><Icon n="left" s={18} /></button><button class="btn sq" onClick={() => step(source, 1)} aria-label="Forward one frame" title="Forward one frame (right arrow)"><Icon n="right" s={18} /></button>
           <select class="btn" aria-label="Speed" value={String(source.rate)} onChange={(e) => { source.rate = Number(e.currentTarget.value); }}>{[0.25, 0.5, 1, 2].map((r) => <option value={r} key={r}>{r === 1 ? 'Normal speed' : r < 1 ? `Slow ${r}×` : `Fast ${r}×`}</option>)}</select>
           <span class="num" style="min-width:58px">{clock(t)}</span>
         </div>
         <div class="row">
-          {play && <button class="btn" onClick={() => setWhole(!whole)}>{whole ? 'Zoom timeline to play' : 'Whole game'}</button>}
+          {play && <button class="btn" onClick={() => setWhole(!whole)}>{whole ? 'Only this play' : 'Whole game'}</button>}
           <button class="btn" aria-label="Zoom picture" onClick={() => setZoom(zoom === 1 ? 1.8 : zoom < 2 ? 3 : 1)}>Picture {zoom}×</button>
           {mark === null ? <button class="btn on" onClick={start}>Start of play</button> : <button class="btn on" onClick={finish} disabled={Math.abs(t - mark) < 0.8}>End of play</button>}
         </div>

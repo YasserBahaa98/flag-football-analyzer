@@ -8,9 +8,11 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Automatic replays:** choosing a video now finds the plays, follows the turning camera, works out the ground (painted lines, or people's heights without them), follows the players and builds the replays. Camera changes in the replay now turn as well as move.
 
+**New look:** a new design for every page, a full-height replay with the facts beside it, a more realistic field, and fewer buttons on show at once.
+
 **Milestone:** commit `c4b9cfc` is the version before smooth running lines. The smoothing is one separate commit after it, so it can be undone alone with `git revert`.
 
-Checked: 47 unit tests, 38 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
+Checked: 47 unit tests, 39 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
 
 ## Not tested
 Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, graphics card mode, HEVC video, full-length game files, yards on a real measured field, real coaches using it.

@@ -25,7 +25,7 @@ const tab = (n) => page.click(`[role=tab]:has-text("${n}")`);
 
 try {
   await page.goto('http://localhost:5320/');
-  await page.fill('input >> nth=0', 'Test Tigers'); await page.keyboard.press('Tab');
+  await page.fill('label:has-text("Team name") input', 'Test Tigers'); await page.keyboard.press('Tab');
   await page.click('.side >> text=Film room');
   await page.click('text=Add a game'); await page.fill('dialog input >> nth=0', 'Rivals'); await page.click('dialog >> text=Add game');
 
@@ -102,7 +102,8 @@ try {
   const pull = async (dx, dy) => { const p = await grab(); await page.mouse.down(); await page.mouse.move(p[0] + dx, p[1] + dy, { steps: 14 }); await page.mouse.up(); await page.waitForTimeout(150); };
   await pull(150, 40); await page.waitForSelector('.whatif.on'); const one = await pic(); await pull(60, 50); const two = await pic(); await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
   ok('what if: players can be dragged and undone', one !== before && two !== one && (await pic()) === one);
-  await page.click('text=Smooth lines'); const exact = await pic(); await page.click('text=Smooth lines'); ok('smooth lines can be switched off and on', exact !== one && (await pic()) === one);
+  const smooth = async () => { await page.click('[aria-label="Lines and view"]'); await page.click('text=Smooth lines'); await page.keyboard.press('Escape'); await page.waitForSelector('.pop', { state: 'detached' }); };
+  await smooth(); const exact = await pic(); await smooth(); ok('smooth lines can be switched off and on', exact !== one && (await pic()) === one);
   const ways = await page.locator('select[aria-label="Ball"] option').count(); await page.selectOption('select[aria-label="Ball"]', { index: ways - 1 }); await page.selectOption('select[aria-label="Other players"]', 'stay');
   await page.click('text=Play my version'); await page.waitForTimeout(900); const t3 = await at(); await page.keyboard.press(' '); await page.waitForTimeout(100); await pull(-60, 30);
   ok('what if: plays the new version, and can branch again from it', ways > 2 && t3 > t2 + 0.3 && (await page.locator('.tip3d').innerText()).includes('yards, about'));
@@ -110,7 +111,7 @@ try {
   await page.click('.replay .play'); await page.waitForTimeout(500); await page.click('.cams >> text=Free roam'); await page.waitForTimeout(200); await page.keyboard.down('d'); await page.waitForTimeout(500); await page.keyboard.up('d'); const t4 = await at(); ok('free roam works while it plays', t4 > t2 + 0.5 || t4 >= Number(await page.locator('.tl input').getAttribute('max')) - 0.05);
   await page.waitForFunction(() => document.querySelector('.replay .play').textContent === 'Play', undefined, { timeout: 15000 }); await page.mouse.move(5, 5); const r0 = await pic(); await page.keyboard.down('w'); await page.waitForTimeout(500); await page.keyboard.up('w'); const r1 = await pic(); await page.mouse.move(b2.x + 20, b2.y + 40); await page.mouse.down(); await page.mouse.move(b2.x + 140, b2.y + 60, { steps: 5 }); await page.mouse.up(); ok('free roam moves with the keys and looks with the mouse', r1 !== r0 && (await pic()) !== r1);
   await page.selectOption('select[aria-label="Speed"]', '1');
-  const [mov] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), page.click('text=Save clip')]); const clip = `${OUT}clip.${mov.suggestedFilename().split('.').pop()}`; await mov.saveAs(clip);
+  const [mov] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), page.click('[aria-label="Save clip"]')]); const clip = `${OUT}clip.${mov.suggestedFilename().split('.').pop()}`; await mov.saveAs(clip);
   const info = execFileSync('ffprobe', ['-v', 'error', '-count_packets', '-show_entries', 'stream=codec_name,width,height,nb_read_packets', '-of', 'csv=p=0', clip]).toString().trim().split(',');
   ok('saves the replay as a video', Number(info[1]) > 600 && Number(info[3]) > 20, `${mov.suggestedFilename()}: ${info.join(' ')}`);
   // The real video beside the replay, on one clock.
@@ -118,15 +119,16 @@ try {
   const gap = () => page.evaluate(() => Math.abs(document.querySelector('.pane.vid video').currentTime - Number(document.querySelector('.tl input').value)));
   ok('video beside the replay shows the same moment', (await gap()) < 0.011);
   const drift = (ms) => page.evaluate((ms) => new Promise((done) => { const v = document.querySelector('.pane.vid video'), b = document.querySelector('.tl input'), a = v.currentTime, end = performance.now() + ms; let n = 0, last = 0, slow = 0; const g = [];
+    // Watched for long enough that real drift would add up, while the jitter of single pictures averages out.
     // The replay can only be as fresh as its last picture, so the gap is compared with the longest time between two pictures.
     const f = (now) => { if (!v.paused && last) { const d = (v.currentTime - Number(b.value)) / v.playbackRate; g.push(d); slow = Math.max(slow, (now - last) / 1000); n++; } last = now; if (performance.now() < end) requestAnimationFrame(f); else { const h = g.length >> 1, mean = (l) => l.reduce((x, y) => x + y, 0) / l.length; done({ worst: Math.max(...g.map(Math.abs)), slow, growth: mean(g.slice(h)) - mean(g.slice(0, h)), n, moved: v.currentTime - a }); } }; requestAnimationFrame(f); }), ms);
-  await page.click('.ctrl >> text=Snap'); await page.waitForTimeout(300); await page.click('.replay .play'); const d1 = await drift(1400); await page.click('.replay .play'); await page.waitForTimeout(300); const g1 = await gap();
-  await page.selectOption('select[aria-label="Speed"]', '0.25'); await page.click('.replay .play'); const d2 = await drift(1400); await page.click('.replay .play'); await page.waitForTimeout(300); await page.selectOption('select[aria-label="Speed"]', '1');
-  ok('one player runs both in step, at full and quarter speed', d1.n > 5 && d2.n > 5 && [d1, d2].every((d) => d.worst < d.slow + 0.034 && Math.abs(d.growth) < 0.03) && d1.moved > 0.7 && d2.moved > 0.1 && d2.moved < 0.5 && g1 < 0.011 && (await gap()) < 0.011, `gap ${Math.max(d1.worst, d2.worst).toFixed(3)}s at most, longest picture ${Math.max(d1.slow, d2.slow).toFixed(3)}s, growth ${d1.growth.toFixed(3)} and ${d2.growth.toFixed(3)}s`);
+  await page.click('.ctrl >> text=Snap'); await page.waitForTimeout(300); await page.click('.replay .play'); const d1 = await drift(2800); await page.click('.replay .play'); await page.waitForTimeout(300); const g1 = await gap();
+  await page.selectOption('select[aria-label="Speed"]', '0.25'); await page.click('.replay .play'); const d2 = await drift(2800); await page.click('.replay .play'); await page.waitForTimeout(300); await page.selectOption('select[aria-label="Speed"]', '1');
+  ok('one player runs both in step, at full and quarter speed', d1.n > 5 && d2.n > 5 && [d1, d2].every((d) => d.worst < d.slow + 0.034 && Math.abs(d.growth) < 0.03) && d1.moved > 1.4 && d2.moved > 0.2 && d2.moved < 1 && g1 < 0.011 && (await gap()) < 0.011, `gap ${Math.max(d1.worst, d2.worst).toFixed(3)}s at most, longest picture ${Math.max(d1.slow, d2.slow).toFixed(3)}s, growth ${d1.growth.toFixed(3)} and ${d2.growth.toFixed(3)}s`);
   if (await page.locator('.plist [aria-current=true]').count()) await page.click('.plist [aria-current=true]');
   const el = await page.locator('.vid g[data-id] ellipse').first().boundingBox(), who = await page.locator('.vid g[data-id]').first().getAttribute('data-id'); await page.mouse.click(el.x + el.width / 2, el.y + el.height / 2); ok('clicking a player on the video selects them', !!who && (await page.locator('.plist [aria-current=true]').count()) === 1);
   const vb = await page.locator('.pane.vid').boundingBox(), w0 = (await page.locator('.pane.vid video').boundingBox()).width; await page.mouse.move(vb.x + vb.width / 2, vb.y + vb.height / 2); await page.mouse.wheel(0, -400); await page.waitForTimeout(100); ok('the video can be zoomed', (await page.locator('.pane.vid video').boundingBox()).width > w0 * 1.5); await page.click('text=Whole picture');
-  await page.click('.ctrl >> text=Snap'); const [mov2] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), page.click('text=Save clip')]); await mov2.saveAs(`${OUT}both.mp4`); const inf2 = execFileSync('ffprobe', ['-v', 'error', '-count_packets', '-show_entries', 'stream=width,height,nb_read_packets', '-of', 'csv=p=0', `${OUT}both.mp4`]).toString().trim().split(','); ok('saves both side by side as one video', Math.abs(Number(inf2[0]) - 2 * (await canvas.evaluate((c) => c.width))) <= 4 && Number(inf2[2]) > 20, inf2.join(' '));
+  await page.click('.ctrl >> text=Snap'); const [mov2] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), page.click('[aria-label="Save clip"]')]); await mov2.saveAs(`${OUT}both.mp4`); const inf2 = execFileSync('ffprobe', ['-v', 'error', '-count_packets', '-show_entries', 'stream=width,height,nb_read_packets', '-of', 'csv=p=0', `${OUT}both.mp4`]).toString().trim().split(','); ok('saves both side by side as one video', Math.abs(Number(inf2[0]) - 2 * (await canvas.evaluate((c) => c.width))) <= 4 && Number(inf2[2]) > 20, inf2.join(' '));
   await page.click('.top >> text=Film room'); await page.waitForSelector('.film video.src'); await page.goBack(); await page.waitForSelector('.pane.vid video'); ok('the video moves between the film room and the replay', true); await page.click('text=Video side by side'); await page.waitForSelector('.pane.vid', { state: 'detached' });
   const gain = Number(await page.locator('.stat b').first().innerText()); ok('works out yards gained from the clicks', Math.abs(gain - truth.gain) <= 1, `${gain} measured, ${truth.gain} true`);
 
@@ -151,6 +153,9 @@ try {
   await op.goto('http://localhost:5320/#/film');
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', `${OUT}play.mp4`, '-t', '2', `${OUT}short.mp4`]); await op.setInputFiles('input[type=file]', `${OUT}short.mp4`); await op.waitForSelector('text=This looks like a different video'); ok('warns when a different video is opened', true);
   await op.setInputFiles('input[type=file]', `${OUT}play.mp4`); await op.waitForSelector('video.src'); await op.click('.plist button'); await op.waitForTimeout(400); ok('tracks reappear on the reopened video', (await op.locator('svg.over ellipse').count()) >= 4);
+  // From the front page straight to a new game. The AI download is blocked here, so only the opening is checked.
+  const first = await browser.newContext({ viewport: { width: 1280, height: 720 } }); await first.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const fp = await first.newPage(); fp.on('pageerror', (e) => errors.push(`front page: ${e.message}`));
+  await fp.goto('http://localhost:5320/'); await fp.setInputFiles('input[aria-label="Choose a game video"]', `${OUT}play.mp4`); await fp.waitForSelector('.film video.src'); ok('a video chosen on the front page becomes a new game', (await fp.locator('select option:has-text("Game on")').count()) === 1);
   ok('no page errors', errors.length === 0, errors.join(' | '));
   ok('nothing was sent to the internet', outside.length === 0, outside.join(' '));
   console.log(`\n${passed} checks passed`);

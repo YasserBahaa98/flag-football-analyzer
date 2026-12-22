@@ -34,6 +34,8 @@
 
 **Body movement is calculated, not measured.** Steps match the distance covered, so feet do not slide. The screen always says that movement and ball path are illustrated.
 
+**The scenery is decoration and must stay cheap.** Grass, trees and stands are drawn by the app, so nothing is downloaded. Sharp texture filtering at low angles was the largest cost and is kept low. When pictures come slowly, the app lowers the sharpness before anything else.
+
 **"What if?" makes an ordinary play.** A version is built from the real play plus the dragged lines, so every camera, the space view and clips work on it without special cases. Undo drops the last version. Dragged players speed up and slow down believably, and are capped near the top speed measured on that play.
 
 **Other players do not react in "What if?".** They repeat what they really did or stand still. A guessed reaction would look like evidence and is not.

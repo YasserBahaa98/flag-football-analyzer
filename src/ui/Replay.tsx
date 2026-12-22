@@ -1,44 +1,45 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { betterOption, playInfo, type PlayInfo } from '../core/analyze';
 import { ballAt, spaceAt } from '../core/ball';
 import { calm } from '../core/line';
 import { at, between, YPS_TO_MPH } from '../core/motion';
 import type { Project, Pt } from '../core/types';
 import { ballChoice, effort, forkTime, whatIf, type BallPlan, type Change } from '../core/variation';
-import { download, f1, Jersey, outcome, playTitle, smoothLines, Success, who } from './bits';
+import { download, f1, Jersey, Menu, outcome, playTitle, Seg, smoothLines, Success, who } from './bits';
+import { Icon, PlayIcon, type IconName } from './icons';
 import { VideoPane, type Look } from './Side';
 import { useSource } from './source';
 import type { CamMode, Placed, RouteMode, Scene3D } from './scene3d';
 import { go, href, useStore } from './store';
 
-/** Stays on while going from play to play. */
-let beside = false;
+/** These stay as you set them while going from play to play. */
+let beside = false, details = true;
 
 export function Replay({ q }: { q: URLSearchParams }) {
-  const [both, setBoth] = useState(beside), swap = () => { beside = !both; setBoth(beside); };
+  const [both, setBoth] = useState(beside), swap = () => { beside = !both; setBoth(beside); }, [facts, setFacts] = useState(details);
   const proj = useStore(), plays = proj.plays.filter((p) => p.tracks.length && playInfo(proj, p).mapped);
   const play = proj.plays.find((p) => p.id === q.get('play')) ?? plays[0];
-  if (!play) return <><div class="top"><h1>Replay</h1></div><div class="panel empty"><h2>No plays to replay yet</h2><p>In the film room, map the field and follow the players on a play. It will then appear here in 2D and 3D.</p><a class="btn go" href={href('film')}>Go to the film room</a></div></>;
-  const info = playInfo(proj, play);
-  const order = plays.includes(play) ? plays.indexOf(play) : 0;
+  if (!play) return <><div class="top"><h1>Replay</h1></div><div class="panel empty"><Icon n="replay" s={44} /><h2>No plays to replay yet</h2><p>Choose a game video in the film room. The app finds the plays and builds the 3D replays by itself.</p><a class="btn go big" href={href('film')}>Go to the film room</a></div></>;
+  const info = playInfo(proj, play), ok = info.mapped && info.players.length > 0, order = plays.includes(play) ? plays.indexOf(play) : 0, step = (d: number) => go('replay', { play: plays[order + d].id });
   return (
     <>
-      <div class="top"><div><h1>{playTitle(proj, play)}</h1><p class="muted">{proj.games.find((g) => g.id === play.gameId)?.name} · {outcome(proj, info)} <Success i={info} /></p></div>
-        <div class="row"><button class="btn" disabled={order < 1} onClick={() => go('replay', { play: plays[order - 1].id })}>Previous</button>
-          <select class="in" style="width:auto;max-width:280px" aria-label="Choose play" value={play.id} onChange={(e) => go('replay', { play: e.currentTarget.value })}>{(plays.includes(play) ? plays : [play, ...plays]).map((p) => <option key={p.id} value={p.id}>{proj.games.length > 1 ? `G${proj.games.findIndex((g) => g.id === p.gameId) + 1} ` : ''}{playTitle(proj, p)}</option>)}</select>
-          <button class="btn" disabled={order >= plays.length - 1} onClick={() => go('replay', { play: plays[order + 1].id })}>Next</button><a class="btn" href={href('film', { game: play.gameId, play: play.id })}>Film room</a>{info.mapped && info.players.length > 0 && <button class={`btn ${both ? 'go' : ''}`} aria-pressed={both} onClick={swap}>Game video side by side</button>}</div></div>
-      {info.mapped && info.players.length ? <Player key={play.id} proj={proj} info={info} focus={q.get('player') ?? undefined} both={both} swap={swap} />
-        : <div class="panel empty"><h2>This play cannot be replayed yet</h2><p>{play.cameraMoved ? 'The camera moved during the play, so positions in yards would be wrong.' : 'Map the field, follow the players and set each one\'s team first.'}</p><a class="btn go" href={href('film', { game: play.gameId, play: play.id, step: play.cameraMoved || !info.mapped ? 'map' : 'track' })}>Finish this play</a></div>}
+      <div class="top"><div class="row" style="flex-wrap:nowrap;min-width:0"><button class="btn sq" aria-label="Previous play" title="Previous play" disabled={order < 1} onClick={() => step(-1)}><Icon n="left" /></button><button class="btn sq" aria-label="Next play" title="Next play" disabled={order >= plays.length - 1} onClick={() => step(1)}><Icon n="right" /></button>
+        <div style="min-width:0;margin-left:6px"><h1>{playTitle(proj, play)}</h1><p class="muted small">{proj.games.find((g) => g.id === play.gameId)?.name} · {outcome(proj, info)} <Success i={info} /></p></div></div>
+        <div class="row"><select class="in" aria-label="Choose play" value={play.id} onChange={(e) => go('replay', { play: e.currentTarget.value })}>{proj.games.map((g) => { const l = proj.plays.filter((p) => p.gameId === g.id && (p === play || plays.includes(p))); return l.length > 0 && <optgroup key={g.id} label={g.name}>{l.map((p) => <option key={p.id} value={p.id}>{playTitle(proj, p)}</option>)}</optgroup>; })}</select>
+          <a class="btn" href={href('film', { game: play.gameId, play: play.id })}><Icon n="film" />Film room</a>
+          {ok && <><button class={`btn ${both ? 'on' : ''}`} aria-pressed={both} title="Shows the real game video beside the replay (V)" onClick={swap}><Icon n="two" />Video side by side</button>{!both && <button class={`btn sq push2 ${facts ? 'on' : ''}`} aria-pressed={facts} aria-label="Details beside the field" title={facts ? 'Hide the details for a wider field' : 'Show the details beside the field'} onClick={() => { details = !facts; setFacts(details); }}><Icon n="panel" /></button>}</>}</div></div>
+      {ok ? <Player key={play.id} proj={proj} info={info} focus={q.get('player') ?? undefined} both={both} swap={swap} facts={facts} />
+        : <div class="panel empty"><Icon n="replay" s={44} /><h2>This play cannot be replayed yet</h2><p>{play.cameraMoved ? 'The camera moved during the play, so positions in yards would be wrong.' : 'Map the field, follow the players and set each one\'s team first.'}</p><a class="btn go" href={href('film', { game: play.gameId, play: play.id, step: play.cameraMoved || !info.mapped ? 'map' : 'track' })}>Finish this play</a></div>}
     </>
   );
 }
 
-const CAMS: [CamMode, string][] = [['free', 'Orbit'], ['roam', 'Free roam'], ['side', 'Sideline'], ['above', 'Overhead'], ['qb', 'Behind QB'], ['defence', 'Defence'], ['follow', 'Follow'], ['eyes', 'Player\'s eyes']];
+const CAMS: [CamMode, string, IconName][] = [['free', 'Orbit', 'orbit'], ['roam', 'Free roam', 'roam'], ['side', 'Sideline', 'side'], ['above', 'Overhead', 'above'], ['qb', 'Behind QB', 'qb'], ['defence', 'Defence', 'defence'], ['follow', 'Follow', 'follow'], ['eyes', 'Player\'s eyes', 'eyes']];
 type Rate = 'auto' | '1' | '0.5' | '0.25';
 
 const ROAM = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'];
 
-function Player({ proj, info: real, focus, both, swap }: { proj: Project; info: PlayInfo; focus?: string; both: boolean; swap: () => void }) {
+function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project; info: PlayInfo; focus?: string; both: boolean; swap: () => void; facts: boolean }) {
   const game = proj.games.find((g) => g.id === real.play.gameId)!, source = useSource(both ? game.id : undefined, game.demo), look = useRef<Look>({ z: 1, x: 0, y: 0 });
   // "What if?": each step is a full version of the play, so undo simply drops the last one. The real play is never touched.
   const [steps, setSteps] = useState<Change[]>([]), top = steps[steps.length - 1], [placing, setPlacing] = useState(false);
@@ -51,7 +52,7 @@ function Player({ proj, info: real, focus, both, swap }: { proj: Project; info: 
   const [space, setSpace] = useState(false), [again, setAgain] = useState(false), [big, setBig] = useState(false), [fail, setFail] = useState(''), [clip, setClip] = useState<'' | 'saving' | string>(''), [ready, setReady] = useState(false), [smooth, setSmooth] = useState(() => smoothLines());
   const stage = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), bar = useRef<HTMLInputElement>(null), scene = useRef<Scene3D | null>(null), clock = useRef(t), rec = useRef<{ stop: (save: boolean) => void } | null>(null);
   /** Move to a moment. The picture follows at once; the page around it only needs a few updates a second. */
-  const show = (v: number, quiet = false) => { clock.current = v; scene.current?.setTime(v); if (bar.current) bar.current.value = String(v); if (!quiet) setT(v); };
+  const show = (v: number, quiet = false) => { clock.current = v; scene.current?.setTime(v); if (bar.current) { bar.current.value = String(v); bar.current.style.setProperty('--p', `${((v - play.start) / (play.end - play.start)) * 100}%`); } if (!quiet) setT(v); };
   const lead = useRef<'video' | 'wait' | 'own'>('own'), want = useRef<number | null>(null), busy = useRef(false);
   /** Bring the video to the replay's moment. While it is still busy, only the newest request is kept. */
   const follow = async () => { if (!source) return; want.current = Math.min(clock.current, real.play.end); if (busy.current) return; busy.current = true; while (want.current !== null) { const w = want.current; want.current = null; await source.seek(w); } busy.current = false; };
@@ -153,42 +154,45 @@ function Player({ proj, info: real, focus, both, swap }: { proj: Project; info: 
   const ball = top && ballChoice(top.base, forkTime(top), proj.field), mates = top ? top.base.players.filter((p) => p.side === play.offense && p.id !== ball?.holder) : [], plan = top ? (typeof top.ball === 'object' ? top.ball.to : top.ball) : 'real';
   const last = placing && top ? Object.keys(top.moves).filter((id) => top.moves[id] !== steps[steps.length - 2]?.moves[id]).pop() ?? Object.keys(top.moves).pop() : undefined, run = last && top ? effort(top, last) : null;
   return (
-    <div class="big3d">
+    <div class={`big3d ${facts && !both ? 'beside' : ''}`}>
       <div class={`stage replay ${big ? 'big' : ''}`} ref={stage} onClick={(e) => { if (e.detail) (e.target as HTMLElement).closest('button')?.blur(); }} onChange={(e) => { const s = e.target as HTMLElement; if (s.tagName === 'SELECT') s.blur(); }}>
         <div class={`view ${both ? 'two' : ''}`}>{both && <VideoPane {...{ proj, game, source, sel, look }} play={real.play} version={!!top} onPick={(id) => setSel(id === sel && cam !== 'eyes' && cam !== 'follow' ? undefined : id)} />}
           <div class="pane">{view === '3d' ? <div class="replay3d" ref={host}>
           {!ready && <span class="wait">Setting up the field…</span>}
-          {ready && !on && !top && clip !== 'saving' && t <= from + 0.01 && <button class="bigplay" onClick={toggle} aria-label="Play the replay"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M7 4.5v15l13-7.5z" fill="currentColor" /></svg></button>}
-          <span class={`tag3d ${top ? 'mine' : ''}`}>{top ? 'What if? This is your version, not what really happened' : 'Body movement and ball path are illustrated'}</span>
+          {ready && !on && !top && clip !== 'saving' && t <= from + 0.01 && <button class="bigplay" onClick={toggle}><PlayIcon s={26} />Watch the play</button>}
         </div> : <Flat proj={proj} info={info} from={since} board={board} t={t} sel={sel} routes={routes} space={space} smooth={smooth} />}
-          <span class="tip3d" role="status">{fail || (clip === 'saving' ? 'Saving the clip while it plays. Keep this page open.' : clip) || `${run && last ? `${name(last)}: ${run.yards.toFixed(0)} yards, about ${run.seconds.toFixed(1)} seconds. Drag again to add to the line, or drag someone else. ` : `${here}${view === '3d' && cam === 'free' ? 'Drag the field to turn, right-drag to slide, scroll to zoom. ' : view === '3d' && cam === 'roam' ? 'Drag to look around. W A S D to move, E and Q for up and down, Shift to go faster. ' : ''}${both ? '' : 'Click a player to highlight them.'}`}`}</span></div>
-        </div>
-        <div class={`whatif ${top ? 'on' : ''}`} role="group" aria-label="What if?">
-          <b>What if?</b>
-          {top ? <>
-            <button class="btn go" disabled={clip === 'saving'} onClick={() => { if (on) setOn(false); else { seek(forkTime(top)); setPlacing(false); setOn(true); } }}>{on ? 'Pause' : 'Play my version'}</button>
+          {!top && !on && <span class="tag3d">Body movement and ball path are illustrated</span>}
+          <span class="tip3d" role="status">{fail || (clip === 'saving' ? 'Saving the clip while it plays. Keep this page open.' : clip) || (run && last ? `${name(last)}: ${run.yards.toFixed(0)} yards, about ${run.seconds.toFixed(1)} seconds. Drag again to add to the line, or drag someone else.` : here || (on || top ? '' : view === '2d' ? 'Click a player to highlight them.' : cam === 'roam' ? 'Drag to look around. W A S D to move, E and Q for up and down, Shift to go faster.' : cam === 'free' && !both ? 'Drag the grass to turn, scroll to zoom. Drag a player to try a "What if?"' : 'Drag a player to try a "What if?"'))}</span></div>
+          {top && <div class="whatif on" role="group" aria-label="What if?">
+            <b>What if?<span>Not what really happened</span></b>
+            <button class="btn go" disabled={clip === 'saving'} onClick={() => { if (on) setOn(false); else { seek(forkTime(top)); setPlacing(false); setOn(true); } }}><PlayIcon on={on} s={16} />{on ? 'Pause' : 'Play my version'}</button>
             {!placing && <button class="btn" disabled={clip === 'saving'} onClick={() => edit()}>Keep editing</button>}
             {ball?.holder && <select class="btn" aria-label="Ball" disabled={clip === 'saving'} value={plan} onChange={(e) => { const v = e.currentTarget.value; change({ ball: v === 'real' || v === 'hold' ? v : ({ to: v } as BallPlan) }); }}><option value="real">Ball: as it happened</option><option value="hold">Ball: {name(ball.holder)} keeps it</option>{ball.canPass && mates.map((p) => <option key={p.id} value={p.id}>Ball: pass to {name(p.id)}</option>)}</select>}
             <select class="btn" aria-label="Other players" disabled={clip === 'saving'} value={top.others} onChange={(e) => change({ others: e.currentTarget.value as Change['others'] })}><option value="real">Others: as it happened</option><option value="stay">Others: stand still</option></select>
-            <button class="btn" disabled={clip === 'saving'} onClick={undo}>Undo</button>
-            <span class="push" /><button class="btn real" disabled={clip === 'saving'} onClick={back}>Back to the real play</button>
-          </> : <span class="small">{view === '2d' ? 'Switch to a 3D view and pause to drag players.' : on ? 'Pause at any moment, then drag a player to try something else.' : 'Drag any player on the field to try something else. The real play stays safe.'}</span>}
+            <button class="btn" disabled={clip === 'saving'} onClick={undo}><Icon n="undo" s={17} />Undo</button>
+            <button class="btn real" disabled={clip === 'saving'} onClick={back}>Back to the real play</button>
+          </div>}
         </div>
         <div class="ctrl">
-          <div class="tl"><input ref={bar} type="range" min={play.start} max={play.end} step="0.01" defaultValue={String(from)} aria-label="Time in play" onInput={(e) => jump(Number(e.currentTarget.value))} />{marks.map((k) => <i key={k} style={`left:calc(8px + (100% - 16px) * ${(m[k]! - play.start) / span})`} />)}{top && <i class="fork" style={`left:calc(8px + (100% - 16px) * ${(forkTime(steps[0]) - play.start) / span})`} />}</div>
-          <div class="row"><button class="btn play" onClick={toggle} disabled={clip === 'saving'}>{on ? 'Pause' : 'Play'}</button>
-            {marks.map((k) => <button key={k} class="btn" disabled={clip === 'saving'} onClick={() => jump(m[k]!)}>{LABEL[k]}</button>)}
+          <div class="run"><button class="btn play" onClick={toggle} disabled={clip === 'saving'} title={on ? 'Pause (space)' : 'Play (space)'}><PlayIcon on={on} s={24} /><span class="sr">{on ? 'Pause' : 'Play'}</span></button>
+            <span class="time num" title="Seconds since the snap">{t - (m.snap ?? play.start) < 0 ? '−' : '+'}{Math.abs(t - (m.snap ?? play.start)).toFixed(1)} s</span>
+            <div class="tl"><Moments list={marks.map((k) => ({ label: LABEL[k], t: m[k]!, k: (m[k]! - play.start) / span }))} now={t} off={clip === 'saving'} jump={jump} />{top && <i class="fork" style={`left:calc(8px + (100% - 16px) * ${(forkTime(steps[0]) - play.start) / span})`} />}
+              <input ref={bar} type="range" min={play.start} max={play.end} step="0.01" defaultValue={String(from)} style={`--p:${((clock.current - play.start) / span) * 100}%`} aria-label="Time in play" onInput={(e) => jump(Number(e.currentTarget.value))} /></div>
             <select class="btn" aria-label="Speed" value={rate} onChange={(e) => setRate(e.currentTarget.value as Rate)}><option value="1">Normal speed</option><option value="auto">Slow key moments</option><option value="0.5">Half speed</option><option value="0.25">Slow motion</option></select>
-            <button class={`btn ${again ? 'on' : ''}`} aria-pressed={again} onClick={() => setAgain(!again)}>Repeat</button>
+            <button class={`btn sq ${again ? 'on' : ''}`} aria-pressed={again} aria-label="Repeat" title="Play again and again" onClick={() => setAgain(!again)}><Icon n="repeat" /></button></div>
+          <div class="tools"><div class="cams" role="group" aria-label="Camera">{CAMS.map(([k, l, ic], i) => <button key={k} class={`btn ${view === '3d' && cam === k ? 'on' : ''} ${k === 'roam' ? 'mouse' : ''}`} aria-pressed={view === '3d' && cam === k} title={`${l} (${i + 1})`} onClick={() => pickCam(k)}><Icon n={ic} />{l}</button>)}<button class={`btn ${view === '2d' ? 'on' : ''}`} aria-pressed={view === '2d'} disabled={clip === 'saving'} title="Flat view from above" onClick={() => setView('2d')}><Icon n="flat" />2D</button></div>
             <span class="push" />
-            <select class="btn" aria-label="Routes" value={routes} onChange={(e) => setRoutes(e.currentTarget.value as RouteMode)}><option value="offence">Routes: offence</option><option value="all">Routes: all</option><option value="none">Routes: hidden</option></select>
-            <button class={`btn ${smooth ? 'on' : ''}`} aria-pressed={smooth} title="Takes small wiggles out of the drawn lines. Speeds and distances do not change." onClick={() => setSmooth(smoothLines(!smooth))}>Smooth lines</button>
-            <button class={`btn ${space ? 'on' : ''}`} aria-pressed={space} disabled={!!info.fewDefenders} title={info.fewDefenders ? 'Follow more defenders to use this' : undefined} onClick={() => setSpace(!space)}>Show space</button></div>
-          <div class="row last"><div class="cams" role="group" aria-label="Camera">{CAMS.map(([k, l]) => <button key={k} class={`btn ${view === '3d' && cam === k ? 'on' : ''} ${k === 'roam' ? 'mouse' : ''}`} aria-pressed={view === '3d' && cam === k} onClick={() => pickCam(k)}>{l}</button>)}<button class={`btn ${view === '2d' ? 'on' : ''}`} aria-pressed={view === '2d'} disabled={clip === 'saving'} onClick={() => setView('2d')}>2D</button></div>
-            {view === '3d' && cam === 'free' && <button class="btn" onClick={() => scene.current?.resetFree()}>Reset</button>}
-            <span class="push" />{view === '3d' && (clip === 'saving' ? <button class="btn" onClick={() => { setOn(false); rec.current?.stop(false); }}>Stop saving</button> : <button class="btn" onClick={save}>Save clip</button>)}
-            {big && <button class={`btn ${both ? 'on' : ''}`} aria-pressed={both} disabled={clip === 'saving'} onClick={swap}>Video</button>}
-            <button class="btn" onClick={grow}>{big ? 'Close full screen' : 'Full screen'}</button></div>
+            <button class={`btn ${space ? 'on' : ''}`} aria-pressed={space} disabled={!!info.fewDefenders} title={info.fewDefenders ? 'Follow more defenders to use this' : 'How far each receiver is from the nearest defender'} onClick={() => setSpace(!space)}><Icon n="space" /><span class="lab">Show space</span></button>
+            <Menu icon="tune" label="Lines and view" square>
+              <div class="stack" style="gap:6px"><b>Running lines</b><Seg label="Routes" value={routes} options={[['offence', 'Offence'], ['all', 'All'], ['none', 'Hidden']]} onChange={setRoutes} /></div>
+              <label class="check" title="Takes small wiggles out of the drawn lines. Speeds and distances do not change."><input type="checkbox" checked={smooth} onChange={() => setSmooth(smoothLines(!smooth))} />Smooth lines</label>
+              <p class="small muted">Smoothing only takes small wiggles out of the drawn line. Speeds and distances stay the same.</p>
+              {view === '3d' && cam === 'free' && <button class="btn sm" onClick={() => scene.current?.resetFree()}><Icon n="target" s={17} />Put the camera back</button>}
+            </Menu>
+            <Menu icon="help" label="Mouse and keyboard help" square wide><h3>Mouse and keyboard</h3><dl><dt>Drag the grass</dt><dd>turn the view (right-drag slides)</dd><dt>Scroll</dt><dd>zoom</dd><dt>Click a player</dt><dd>highlight them</dd><dt>Drag a player</dt><dd>start a "What if?" while paused</dd><dt>Space</dt><dd>play or pause</dd><dt>← →</dt><dd>one small step back or forward</dd><dt>1 to 8</dt><dd>change the camera</dd><dt>V</dt><dd>real video beside the replay</dd><dt>F</dt><dd>full screen</dd><dt>Ctrl+Z, B</dt><dd>undo, or back to the real play</dd></dl></Menu>
+            {big && <button class={`btn ${both ? 'on' : ''}`} aria-pressed={both} disabled={clip === 'saving'} onClick={swap}><Icon n="two" /><span class="lab">Video</span></button>}
+            {view === '3d' && (clip === 'saving' ? <button class="btn on" onClick={() => { setOn(false); rec.current?.stop(false); }}>Stop saving</button> : <button class="btn" title="Save this replay as a video file" aria-label="Save clip" onClick={save}><Icon n="save" /><span class="lab2">Save clip</span></button>)}
+            <button class="btn sq" aria-label={big ? 'Close full screen' : 'Full screen'} title={big ? 'Close full screen (F)' : 'Full screen (F)'} onClick={grow}><Icon n={big ? 'shrink' : 'full'} /></button></div>
         </div>
       </div>
       <div class="facts">
@@ -196,15 +200,24 @@ function Player({ proj, info: real, focus, both, swap }: { proj: Project; info: 
           <div class="stats two"><div class="stat"><b class="num">{real.gain ?? '–'}</b><span>yards gained</span></div><div class="stat"><b class="num">{f1(real.timeToThrow)}</b><span>seconds to throw</span></div>{real.throwAt && <div class="stat"><b class="num">{Math.round(real.throwAt.depth)}</b><span>yards downfield (est.)</span></div>}{real.yac !== undefined && <div class="stat"><b class="num">{Math.round(real.yac)}</b><span>yards after catch (est.)</span></div>}</div>
           {real.losGuessed && <p class="small muted">The line of scrimmage was estimated from where the offence stood.</p>}
           {real.fewDefenders && <p class="small muted">To see who was open, follow at least as many defenders as receivers. This play has {real.fewDefenders.defenders} {real.fewDefenders.defenders === 1 ? 'defender' : 'defenders'} and {real.fewDefenders.receivers} {real.fewDefenders.receivers === 1 ? 'receiver' : 'receivers'}. <a href={href('film', { play: play.id })}>Add players</a></p>}
-          {real.open && real.open.length > 0 && <div><div class="row between"><h3>Who was open at the throw?</h3>{!top && <button class="link small" onClick={() => { jump(real.play.moments.throw!); setSpace(true); }}>Show on the field</button>}</div><p class="small muted" style="margin:4px 0 8px">Yards to the nearest defender (estimated).</p>
-            <table><tbody>{real.open.map((o) => <tr key={o.id}><td style="width:42px"><Jersey p={who(proj, o.id)} /></td><td>{name(o.id)}{o.id === play.targetId && <> <span class="chip">Thrown to</span></>}</td><td style="width:34%"><span data-tip={`${name(o.id)}: ${o.sep.toFixed(1)} yards`} style={`display:block;height:12px;border-radius:0 4px 4px 0;background:${o.id === play.targetId ? '#d9480f' : '#9fb0a6'};width:${Math.min(100, o.sep * 9)}%`} /></td><td class="num">{o.sep.toFixed(1)}</td></tr>)}</tbody></table>
-            {better && <div class="note" style="margin-top:10px">{name(better.id)} had {(better.sep - better.targetSep).toFixed(1)} yards more room than the target. Worth pausing on this together: was it a safe throw?</div>}</div>}</div>
-        <div class="panel"><h2 style="margin-bottom:8px">Players</h2><div class="plist" style="max-height:none">{info.players.map((p) => <button key={p.id} aria-current={p.id === sel} onClick={() => setSel(p.id === sel && cam !== 'eyes' && cam !== 'follow' ? undefined : p.id)}><span class={`dot ${p.side}`} /><span class="g">{who(proj, p.id) ? `${who(proj, p.id)!.number ? `#${who(proj, p.id)!.number} ` : ''}${name(p.id)}` : 'Unnamed'}{p.route && <span class="muted"> · {p.route}</span>}</span><span class="num small">{((at(p.path, t, 0.3)?.speed ?? 0) * YPS_TO_MPH).toFixed(0)} mph</span></button>)}</div>
-          {chosen && !top && <div class="note" style="margin-top:10px"><b>{name(chosen.id)}</b>: top speed {chosen.top.toFixed(1)} mph, ran {chosen.distance.toFixed(0)} yards{chosen.route ? `, ${chosen.route.toLowerCase()} route` : ''}. All estimated.</div>}</div>
-        <p class="small muted keys">Keyboard: space plays, left and right arrows step, 1 to 8 change the camera, V shows the real video beside the replay, F is full screen. In "What if?", Ctrl+Z undoes and B goes back to the real play.</p>
+          {real.open && real.open.length > 0 && <div><div class="row between"><h3>Who was open at the throw?</h3></div><p class="small muted" style="margin:3px 0 6px">Yards to the nearest defender (estimated). {!top && <button class="link" onClick={() => { jump(real.play.moments.throw!); setSpace(true); }}>Show on the field</button>}</p>
+            <table class="open"><tbody>{real.open.map((o) => <tr key={o.id}><td style="width:36px"><Jersey xs p={who(proj, o.id)} /></td><td style="line-height:1.2">{name(o.id)}{o.id === play.targetId && <div class="small muted">Thrown to</div>}</td><td style="width:32%"><span data-tip={`${name(o.id)}: ${o.sep.toFixed(1)} yards`} style={`display:block;height:10px;border-radius:0 4px 4px 0;background:${o.id === play.targetId ? '#d9480f' : '#8fa398'};width:${Math.min(100, o.sep * 9)}%`} /></td><td class="num" style="text-align:right;padding-right:0"><b>{o.sep.toFixed(1)}</b></td></tr>)}</tbody></table>
+            {better && <div class="note small" style="margin-top:8px">{name(better.id)} had {(better.sep - better.targetSep).toFixed(1)} yards more room than the target. Worth pausing on this together: was it a safe throw?</div>}</div>}</div>
+        <div class="panel"><div class="row between" style="margin-bottom:6px"><h2>Players</h2><span class="small muted">mph now</span></div><div class="plist">{info.players.map((p) => { const mph = (at(p.path, t, 0.3)?.speed ?? 0) * YPS_TO_MPH; return <button key={p.id} aria-current={p.id === sel} onClick={() => setSel(p.id === sel && cam !== 'eyes' && cam !== 'follow' ? undefined : p.id)}><Jersey xs p={who(proj, p.id) ?? { id: '', number: '', name: '', side: p.side }} /><span class="g">{who(proj, p.id) ? name(p.id) : 'Unnamed'}{p.route && <span class="muted small"> {p.route}</span>}</span><span class="speed" aria-hidden="true"><i style={`width:${Math.min(100, mph * 5)}%`} /></span><span class="num small" style="width:20px;text-align:right">{mph.toFixed(0)}</span></button>; })}</div>
+          {chosen && !top && <div class="note small" style="margin-top:10px"><b>{name(chosen.id)}</b>: top speed {chosen.top.toFixed(1)} mph, ran {chosen.distance.toFixed(0)} yards{chosen.route ? `, ${chosen.route.toLowerCase()} route` : ''}. All estimated.</div>}</div>
       </div>
     </div>
   );
+}
+
+/** The key moments, written above the timeline. Labels move aside when two moments are close; the tick stays at the true time. */
+function Moments({ list, now, off, jump }: { list: { label: string; t: number; k: number }[]; now: number; off: boolean; jump: (t: number) => void }) {
+  const ref = useRef<HTMLSpanElement>(null), [W, setW] = useState(0);
+  useLayoutEffect(() => { const el = ref.current!.parentElement!, o = new ResizeObserver(() => setW(el.clientWidth)); setW(el.clientWidth); o.observe(el); return () => o.disconnect(); }, []);
+  const boxes = list.map((q) => { const w = q.label.length * 6.9 + 18; return { ...q, w, x: 8 + (W - 16) * q.k - w / 2 }; }).sort((a, b) => a.t - b.t);
+  boxes.forEach((b, i) => { b.x = Math.max(b.x, i ? boxes[i - 1].x + boxes[i - 1].w + 4 : 0); });
+  for (let i = boxes.length - 1; i >= 0; i--) boxes[i].x = Math.min(boxes[i].x, (i < boxes.length - 1 ? boxes[i + 1].x - 4 : W) - boxes[i].w);
+  return <><span ref={ref} />{W > 0 && boxes.map((b) => <><i key={`i${b.label}`} style={`left:${8 + (W - 16) * b.k}px`} /><button key={b.label} class={now >= b.t - 0.005 ? 'past' : ''} style={`left:${b.x}px;width:${b.w}px`} disabled={off} onClick={() => jump(b.t)}>{b.label}</button></>)}</>;
 }
 
 function Flat({ proj, info, from, board, t, sel, routes, space, smooth }: { proj: Project; info: PlayInfo; from: Record<string, number>; board: Map<string, Placed> | null; t: number; sel?: string; routes: RouteMode; space: boolean; smooth: boolean }) {
@@ -212,7 +225,7 @@ function Flat({ proj, info, from, board, t, sel, routes, space, smooth }: { proj
   const w = Math.min(f.length + 4, Math.max((f.width + 4) * 1.6, Math.max(...xs) - Math.min(...xs) + 6)), x0 = Math.max(-2, Math.min(f.length + 2 - w, mid - w / 2)), Y = (y: number) => f.width - y, ball = ballAt(info, t, f), draw = (l: { x: number; y: number; t: number }[]) => (smooth ? calm(l) : l);
   const lines = useMemo(() => new Map(info.players.map((q) => [q.id, draw(between(q.path, p.moments.snap ?? p.start, p.moments.pull ?? p.end))])), [info, smooth]), mine = useMemo(() => new Map(info.players.filter((q) => from[q.id] !== undefined).map((q) => [q.id, draw(between(q.path, from[q.id], Infinity))])), [info, from, smooth]), here = (id: string): Pt | null => board?.get(id) ?? at(info.players.find((q) => q.id === id)!.path, t, 0.4);
   return <svg class="replay2d" viewBox={`${x0} -2 ${w} ${f.width + 4}`} role="img" aria-label="Top-down view of the play">
-    <rect x="0" y="0" width={f.length} height={f.width} fill="#3c7f57" stroke="#fff" stroke-width=".2" />{[0, f.length - f.endzone].map((x) => <rect key={x} x={x} y="0" width={f.endzone} height={f.width} fill="#24604a" />)}
+    <rect x="0" y="0" width={f.length} height={f.width} fill="#3f7d4c" stroke="#fff" stroke-width=".2" />{[0, f.length - f.endzone].map((x) => <rect key={x} x={x} y="0" width={f.endzone} height={f.width} fill="#24604a" />)}
     {[f.endzone, f.length / 2, f.length - f.endzone].map((x) => <line key={x} x1={x} x2={x} y1="0" y2={f.width} stroke="#fff" stroke-width=".18" />)}{info.los !== null && <line x1={info.los} x2={info.los} y1="0" y2={f.width} stroke="#f2c500" stroke-width=".2" />}
     {info.players.filter((q) => routes === 'all' || (routes === 'offence' && (q.side === p.offense || q.id === sel))).map((q) => <polyline key={q.id} points={(lines.get(q.id) ?? []).map((s) => `${s.x.toFixed(2)},${Y(s.y).toFixed(2)}`).join(' ')} fill="none" stroke={q.side === 'us' ? '#ffc3a8' : '#c0d6ff'} stroke-width={q.id === sel ? 0.4 : 0.18} opacity={!sel || q.id === sel ? 0.95 : 0.4} />)}
     {info.players.filter((q) => from[q.id] !== undefined).map((q) => <polyline key={`w${q.id}`} points={(mine.get(q.id) ?? []).map((s) => `${s.x.toFixed(2)},${Y(s.y).toFixed(2)}`).join(' ')} fill="none" stroke="#ff6fdc" stroke-width=".32" />)}

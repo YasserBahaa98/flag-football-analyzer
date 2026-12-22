@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Icon, type IconName } from './icons';
 import { playInfo, type PlayInfo } from '../core/analyze';
 import { RESULTS, type Play, type Player, type Project } from '../core/types';
 import { href } from './store';
@@ -8,11 +9,22 @@ export const f1 = (v?: number) => (v === undefined ? '–' : v.toFixed(1));
 export const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
 export const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 
-export const Jersey = ({ p, xl }: { p?: Player; xl?: boolean }) => <span class={`jersey ${p?.side === 'them' ? 'them' : p ? '' : 'none'} ${xl ? 'xl' : ''}`} aria-hidden="true">{p?.number || '?'}</span>;
+export const Jersey = ({ p, xl, xs }: { p?: Player; xl?: boolean; xs?: boolean }) => <span class={`jersey ${p?.side === 'them' ? 'them' : p ? '' : 'none'} ${xl ? 'xl' : xs ? 'xs' : ''}`} aria-hidden="true">{p?.number || '?'}</span>;
 export const Stat = ({ v, label }: { v: ComponentChildren; label: string }) => <div class="stat"><b class="num">{v}</b><span>{label}</span></div>;
 export const Seg = <T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) => (
   <div class="seg" role="group" aria-label={label}>{options.map(([v, l]) => <button type="button" key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>)}</div>
 );
+
+/** A button that opens a small panel above it. Closes with Escape, a second press or a click elsewhere. */
+export function Menu({ icon, label, title, wide, square, children }: { icon: IconName; label: string; title?: string; wide?: boolean; square?: boolean; children: ComponentChildren }) {
+  const [open, setOpen] = useState(false), ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); }, key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); ref.current?.querySelector('button')?.focus(); } };
+    addEventListener('pointerdown', away, true); addEventListener('keydown', key, true); return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true); };
+  }, [open]);
+  return <div class="menu" ref={ref}><button class={`btn ${open ? 'on' : ''} ${square ? 'sq' : ''}`} aria-expanded={open} aria-label={square ? label : undefined} title={title ?? (square ? label : undefined)} onClick={() => setOpen(!open)}><Icon n={icon} />{!square && label}</button>{open && <div class={`pop ${wide ? 'wide' : ''}`} role="group" aria-label={label}>{children}</div>}</div>;
+}
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
