@@ -4,6 +4,7 @@ import { preview } from 'vite';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 const { chromium } = createRequire(import.meta.url)('playwright');
 if (!existsSync('e2e/out/play.mp4')) await import('./fixture.mjs');
 
@@ -156,6 +157,10 @@ try {
   // From the front page straight to a new game. The AI download is blocked here, so only the opening is checked.
   const first = await browser.newContext({ viewport: { width: 1280, height: 720 } }); await first.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const fp = await first.newPage(); fp.on('pageerror', (e) => errors.push(`front page: ${e.message}`));
   await fp.goto('http://localhost:5320/'); await fp.setInputFiles('input[aria-label="Choose a game video"]', `${OUT}play.mp4`); await fp.waitForSelector('.film video.src'); ok('a video chosen on the front page becomes a new game', (await fp.locator('select option:has-text("Game on")').count()) === 1);
+  // On a simple web host the very first visit reloads itself once. The slow service worker leaves time to pick a video first.
+  const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' }, plain = createServer((q, r) => { const f = `dist${q.url === '/' ? '/index.html' : q.url.split('?')[0]}`; setTimeout(() => { if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[f.split('.').pop()] ?? 'application/octet-stream' }); r.end(readFileSync(f)); }, f.endsWith('sw.js') ? 1500 : 0); }).listen(5321);
+  const visit = async (pick) => { const c = await browser.newContext(); await c.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const v = await c.newPage(); let loads = 0; v.on('load', () => loads++); await v.goto('http://localhost:5321/'); if (pick) await v.setInputFiles('input[aria-label="Choose a game video"]', `${OUT}play.mp4`); await v.waitForTimeout(4000); const r = { loads, fast: await v.evaluate(() => crossOriginIsolated), video: await v.locator('.film video.src').count() }; await c.close(); return r; };
+  const [still, picked] = await Promise.all([visit(false), visit(true)]); plain.close(); ok('the first visit speeds up the AI, but never loses a chosen video', still.fast && still.loads === 2 && picked.video === 1 && picked.loads === 1, JSON.stringify([still, picked]));
   ok('no page errors', errors.length === 0, errors.join(' | '));
   ok('nothing was sent to the internet', outside.length === 0, outside.join(' '));
   console.log(`\n${passed} checks passed`);

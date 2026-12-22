@@ -12,7 +12,7 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Milestone:** commit `c4b9cfc` is the version before smooth running lines. The smoothing is one separate commit after it, so it can be undone alone with `git revert`.
 
-Checked: 47 unit tests, 39 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
+Checked: 47 unit tests, 40 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
 
 ## Not tested
 Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, graphics card mode, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
