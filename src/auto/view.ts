@@ -135,7 +135,8 @@ export class CameraFollower {
     let pose: Pose, link = { from: -1, a: [] as Pt[], b: [] as Pt[] };
     if (!this.last) { pose = { t, r: IDENTITY.slice(), f: this.f0, ok: true }; }
     else {
-      const same = this.key?.pyr === this.last.pyr ? this.key : undefined, pts = same?.pts ?? corners(this.last.pyr[0], this.last.boxes), good = (q: typeof one, share: number) => !!q && q.share > share && q.kept >= 12; let one = step(this.last, pts, same?.looks);
+      // After a cut to another camera nearly every detail is lost, and the few left, such as a scoreboard, agree with each other. That is not the same shot.
+      const same = this.key?.pyr === this.last.pyr ? this.key : undefined, pts = same?.pts ?? corners(this.last.pyr[0], this.last.boxes), good = (q: typeof one, share: number) => !!q && q.share > share && q.kept >= 12 && q.a.length > q.n * 0.2; let one = step(this.last, pts, same?.looks);
       // A fast swing can move everything too far to follow. Tiny copies of the two pictures show roughly how far, and then it can.
       if (!good(one, 0.5)) { const j = swing(this.last.pyr, pyr), again = j && step(this.last, pts, same?.looks, undefined, j); if (again && again.share > 0.25 && again.kept > Math.max(30, one?.kept ?? 0)) one = again; }
       pose = one && good(one, 0.25) ? one.pose : { ...this.last.pose, t, ok: false };

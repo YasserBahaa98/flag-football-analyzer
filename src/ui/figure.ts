@@ -75,7 +75,7 @@ export class Figure {
   root = new T.Group();
   private body = new T.Group(); private spine = new T.Group(); private neck = new T.Group();
   private arms: Arm[] = []; private legs: Leg[] = []; readonly flags: T.Mesh[] = [];
-  private mats: T.MeshStandardMaterial[]; private shown = 1;
+  private mats: T.MeshStandardMaterial[];
 
   constructor(kit: Kit, number: string) {
     const s = shapes(kit), skin = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), shirt = new T.MeshStandardMaterial({ map: jersey(kit, number), roughness: 0.7 });
@@ -98,15 +98,6 @@ export class Figure {
   }
 
   hand(side: 1 | -1, out = V()) { return this.arms.find((a) => a.side === side)!.hand.getWorldPosition(out); }
-
-  get solid() { return this.shown === 1; }
-
-  /** Players who were not followed at this moment are drawn see-through. */
-  fade(o: number) {
-    if (o === this.shown) return; this.shown = o;
-    for (const m of this.mats) { m.transparent = o < 1; m.opacity = o; m.depthWrite = o > 0.5; m.needsUpdate = true; }
-    this.root.traverse((q) => { q.castShadow = o > 0.5; });
-  }
 
   pose(p: Pose) {
     const v = p.speed, run = clamp((v - 0.25) / 1.6), fast = clamp(v / 8.5), still = 1 - run, crouch = p.crouch * still, over = p.over * still, sideways = Math.sqrt(Math.max(0, 1 - p.forward * p.forward)) * run;

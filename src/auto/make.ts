@@ -50,7 +50,7 @@ export class Shot {
       poses: shot.poses.filter((p) => p.t > start - 0.5 && p.t < end + 0.5).map((p) => ({ t: n(p.t, 3), r: p.r.map((v) => n(v, 6)), f: n(p.f) })),
       from: { x: n(r.ball.x, 3), y: n(r.ball.y, 3) }, at: { x: n(at.x, 3), y: n(at.y, 3) }, along: { x: n(along.x), y: n(along.y) }, known,
     };
-    const tracks = r.actors.map((q, i) => ({ offence: q.team === r.offence, passer: i === r.passer, color: q.color?.map((v) => Math.round(v)) as Color | undefined, points: q.path.pts.filter((p) => p.t >= start - 0.3 && p.t <= end + 0.3).map((p) => ({ t: n(p.t, 3), x: n(p.img.x), y: n(p.img.y), by: 'ai' as const })) })).filter((q) => q.points.length > 3);
+    const tracks = r.actors.map((q, i) => ({ offence: q.team === r.offence, passer: i === r.passer, color: q.color?.map((v) => Math.round(v)) as Color | undefined, points: q.path.pts.filter((p) => p.t >= start - 0.3 && p.t <= end + 0.3).map((p) => ({ t: n(p.t, 3), x: n(p.img.x), y: n(p.img.y), by: p.score ? 'ai' as const : 'guess' as const })) })).filter((q) => q.points.length > 3);
     return { made: { start: n(start, 3), end: n(end, 3), snap: n(r.snap, 3), dir, view, doubts, tracks, colors: r.sure.teams ? { offence: r.colors[r.offence]!, defence: r.colors[1 - r.offence]! } : undefined } };
   }
 }

@@ -2,13 +2,14 @@ import { fieldMap } from './homography';
 import { at, between, burst, distance, smooth, topSpeed, YPS_TO_MPH, type Sample } from './motion';
 import { nameRoute, type Route } from './routes';
 import type { Play, Project, Pt, Side } from './types';
+import { unseenSpans, type Span } from './unseen';
 import { viewMap } from './view';
 
 /** Position from the offence's point of view: depth past the line of scrimmage, and yards right of the middle. */
 export type Rel = { depth: number; right: number };
 
 export type PlayerInPlay = {
-  id: string; side: Side; path: Sample[]; distance: number; top: number; burst: number;
+  id: string; side: Side; path: Sample[]; /** When nobody saw them in the video. */ unseen?: Span[]; distance: number; top: number; burst: number;
   route?: Route; routePath?: Rel[]; breakDepth?: number;
   sepThrow?: number; sepCatch?: number; slowdown?: number;
 };
@@ -45,11 +46,11 @@ export function pathsOf(proj: Project, play: Play) {
   if ((!map || play.cameraMoved) && play.view) {
     const v = viewMap(play.view);
     return play.tracks.map((track) => ({ track, path: track.points.flatMap((q) => { const p = v.toField(q, q.t); return p ? [{ t: q.t, ...p }] : []; }) }))
-      .filter((q) => q.path.length > 1).map((q) => ({ track: q.track, path: smooth(q.path) }));
+      .filter((q) => q.path.length > 1).map((q) => ({ track: q.track, path: smooth(q.path), line: q.path }));
   }
   if (!map || play.cameraMoved) return null;
   return play.tracks.filter((t) => t.points.length > 1)
-    .map((t) => ({ track: t, path: smooth(t.points.map((q) => ({ t: q.t, ...map.toField(q) }))) }));
+    .map((t) => { const line = t.points.map((q) => ({ t: q.t, ...map.toField(q) })); return { track: t, path: smooth(line), line }; });
 }
 
 function build(proj: Project, play: Play): PlayInfo {
@@ -82,9 +83,9 @@ function build(proj: Project, play: Play): PlayInfo {
     return d.length && d.length >= seenAt(receivers, t!).length ? Math.min(...d.map((q) => Math.hypot(q.x - me.x, q.y - me.y))) : undefined;
   };
   const isRun = play.result === 'run';
-  info.players = named.map(({ track, path }) => {
+  info.players = named.map(({ track, path, line }) => {
     const live = between(path, snap, end + 0.3), id = track.playerId ?? track.id;
-    const p: PlayerInPlay = { id, side: track.side!, path, distance: distance(live), top: topSpeed(live) * YPS_TO_MPH, burst: burst(live) };
+    const p: PlayerInPlay = { id, side: track.side!, path, distance: distance(live), top: topSpeed(live) * YPS_TO_MPH, burst: burst(live), unseen: unseenSpans(track.points, line, !!play.auto) };
     if (track.side === play.offense && !isRun && id !== play.passerId && los !== null) {
       const stop = m.catch ?? (m.throw !== undefined ? Math.min(m.throw + 0.8, play.end) : play.end);
       const r = between(path, snap, stop);

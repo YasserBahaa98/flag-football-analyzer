@@ -4,8 +4,9 @@ import type { PlayInfo, PlayerInPlay } from '../core/analyze';
 import { ballAt, course, nearestOpponent, spaceAt, type Ball } from '../core/ball';
 import { calm } from '../core/line';
 import { cycleLength, gait, stepAt, type Step } from '../core/gait';
-import { at, between } from '../core/motion';
+import { at, between, type Sample } from '../core/motion';
 import type { Field, Project, Pt } from '../core/types';
+import { isUnseen, parts, standIn } from '../core/unseen';
 import { glide, type Stand } from './glide';
 import { Figure, football, KITS, type Pose } from './figure';
 import { ground, groundMarks, HAZE, sky, SUN, surroundings } from './scenery';
@@ -20,19 +21,20 @@ const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 const bump = (t: number, a: number, peak: number, b: number) => (t <= a || t >= b ? 0 : ease(t < peak ? (t - a) / (peak - a) : (b - t) / (b - peak)));
 
-type Actor = { p: PlayerInPlay; fig: Figure; steps: Step[]; plate: T.Sprite; ring: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>; foot: T.Mesh; beam: T.Mesh; route: T.Group; mat: T.ShaderMaterial; number: string; name: string; key: string };
+type Actor = { p: PlayerInPlay; /** Where they are drawn, also while nobody sees them. */ shown: Sample[]; fig: Figure; steps: Step[]; plate: T.Sprite; ring: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>; foot: T.Mesh; beam: T.Mesh; route: T.Group; mat: T.ShaderMaterial; number: string; name: string; key: string };
 type View = { pos: T.Vector3; look: T.Vector3; up: T.Vector3; fov: number };
 
 type Label = { tex: T.Texture; ratio: number };
-/** A name plate with a small pointer below. `side` adds a second, differently coloured part, used for yards of space. */
-function label(text: string, bg: string, side?: { text: string; bg: string; ink: string }): Label {
+/** A name plate with a small pointer below, dark for someone who is not seen in the video. `side` adds a second, differently coloured part, used for yards of space. */
+function label(text: string, bg: string, side?: { text: string; bg: string; ink: string }, dark = false): Label {
   const c = document.createElement('canvas'), g = c.getContext('2d')!, font = '700 48px "Barlow Condensed", sans-serif', H = 80, P = 6; g.font = font;
   const w1 = Math.max(66, Math.ceil(g.measureText(text).width) + 34), w2 = side ? Math.ceil(g.measureText(side.text).width) + 28 : 0, w = w1 + w2 + 2 * P, tip = P + w1 / 2; c.width = w; c.height = H;
   const shape = () => { g.beginPath(); g.roundRect(P, P, w1 + w2, 56, 15); g.moveTo(tip - 10, 61); g.lineTo(tip, 73); g.lineTo(tip + 10, 61); g.closePath(); };
-  g.shadowColor = 'rgba(0,16,8,.6)'; g.shadowBlur = 6; g.shadowOffsetY = 1; g.fillStyle = bg; shape(); g.fill(); g.shadowColor = 'transparent';
+  g.shadowColor = 'rgba(0,16,8,.6)'; g.shadowBlur = 6; g.shadowOffsetY = 1; g.fillStyle = dark ? '#1c2a25' : bg; shape(); g.fill(); g.shadowColor = 'transparent';
   if (side) { g.save(); g.beginPath(); g.roundRect(P, P, w1 + w2, 56, 15); g.clip(); g.fillStyle = side.bg; g.fillRect(P + w1, 0, w2 + P, 70); g.restore(); }
   const shine = g.createLinearGradient(0, P, 0, 62); shine.addColorStop(0, 'rgba(255,255,255,.2)'); shine.addColorStop(0.5, 'rgba(255,255,255,0)'); g.fillStyle = shine; g.beginPath(); g.roundRect(P, P, w1, 56, side ? [15, 0, 0, 15] : 15); g.fill();
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(text, P + w1 / 2, 37); if (side) { g.fillStyle = side.ink; g.fillText(side.text, P + w1 + w2 / 2 - 2, 37); }
+  if (dark) { g.strokeStyle = bg; g.lineWidth = 6; g.beginPath(); g.roundRect(P + 3, P + 3, w1 + w2 - 6, 50, 12); g.stroke(); }
   const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = T.LinearFilter; return { tex, ratio: w / H };
 }
 const sprite = (l: Label) => { const s = new T.Sprite(new T.SpriteMaterial({ map: l.tex, depthTest: false, sizeAttenuation: false, toneMapped: false, fog: false })); s.userData.ratio = l.ratio; s.center.set(0.5, 0); return s; };
@@ -128,7 +130,7 @@ export class Scene3D {
       const beam = new T.Mesh(new T.CylinderGeometry(0.62, 0.62, 2.7, 28, 1, true).translate(0, 1.35, 0), new T.MeshBasicMaterial({ map: pic.beam, color: 0xffd21a, transparent: true, opacity: 0.5, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, toneMapped: false })); beam.visible = false;
       const mat = ribbonMat(ROUTE[p.side]), route = new T.Group();
       this.group.add(fig.root, plate, foot, ring, beam, route);
-      return { p, fig, steps: [], plate, ring, foot, beam, route, mat, number, name: who ? `${number === '?' ? '' : `${number} `}${who.name}` : 'Unnamed', key: '' };
+      return { p, fig, steps: [], shown: p.path, plate, ring, foot, beam, route, mat, number, name: who ? `${number === '?' ? '' : `${number} `}${who.name}` : 'Unnamed', key: '' };
     });
     for (const _ of this.actors) { const mat = new T.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }), line = new T.Mesh(new T.PlaneGeometry(1, 0.13).rotateX(-Math.PI / 2), mat); line.visible = false; this.group.add(line); this.gaps.push({ line, mat }); }
     this.routesOnGrass(); this.wire(info);
@@ -143,7 +145,10 @@ export class Scene3D {
     const { play } = this.real, snap = play.moments.snap ?? play.start, end = play.moments.pull ?? play.end;
     for (const a of this.actors) {
       a.route.children.forEach((o) => (o as T.Mesh).geometry.dispose()); a.route.clear(); const q = this.real.players.find((p) => p.id === a.p.id)!, pts = this.dots(between(q.path, snap, end), 0.035, 0.22);
-      if (pts.length > 4) a.route.add(ribbon(pts, q.side === play.offense ? 0.2 : 0.11, a.mat));
+      if (pts.length < 5) continue; const wide = q.side === play.offense ? 0.2 : 0.11;
+      // Where nobody saw them the line is only a row of dashes.
+      const add = (l: typeof pts, w: number, tip = false) => { if (l.length > 1) a.route.add(ribbon(l, w, a.mat, tip)); };
+      parts(pts, q).forEach(({ lost, line }, i, all) => { if (lost) for (let n = 1; n < line.length; n += 3) add(line.slice(n, n + 2), wide * 0.8); else add(line, wide, i === all.length - 1); });
     }
   }
   private dots(l: (Pt & { t: number })[], h: number, gap: number) { const pts: { v: T.Vector3; t: number }[] = []; for (const s of this.smooth ? calm(l) : l) { const v = this.spot(s, h); if (!pts.length || pts[pts.length - 1].v.distanceTo(v) > gap) pts.push({ v, t: s.t }); } return pts; }
@@ -170,7 +175,7 @@ export class Scene3D {
       // Defenders keep their eyes on the ball and backpedal until they have to run: until the pass is thrown, or bit by bit from one to
       // three seconds after the snap when no pass was marked. A fixed moment would make all of them turn around at once.
       const thrown = m.throw ?? m.catch, end = (t: number) => (thrown !== undefined ? +(t >= thrown) : clamp((t - snap - 1) / 2));
-      a.steps = gait(p.path, watch(p), (t) => { const k = end(t); return !offence ? [mix(3.2, 0.8, k), mix(5.6, 2.2, k)] : p.id === play.passerId ? [3.5, 5.5] : [0.8, 2.2]; });
+      a.shown = standIn(p.path, play.start, play.end, f); a.steps = gait(a.shown, watch(p), (t) => { const k = end(t); return !offence ? [mix(3.2, 0.8, k), mix(5.6, 2.2, k)] : p.id === play.passerId ? [3.5, 5.5] : [0.8, 2.2]; });
     }
     this.empty(this.air); this.flight = null; this.airPath(snap); this.dirty = true;
   }
@@ -203,9 +208,9 @@ export class Scene3D {
     const spot = new T.Mesh(new T.RingGeometry(0.35, 0.45, 32), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false })); spot.rotation.x = -Math.PI / 2; spot.position.set(stop.x, 0.025, stop.z); spot.name = 'landing'; this.air.add(spot);
   }
 
-  private plate(text: string, side: 'us' | 'them', yards?: number): Label {
-    const gap = yards === undefined ? '' : yards.toFixed(1), key = `${text}|${side}|${gap}`; let l = this.plates.get(key);
-    if (!l) { const open = Number(gap) >= 4, tight = Number(gap) < 2; l = label(text, PLATE[side], gap ? { text: `${gap} yd`, bg: open ? '#dff5e4' : tight ? '#3a1410' : '#fff0b8', ink: open ? '#0f4a2c' : tight ? '#ffd5c8' : '#4a3600' } : undefined); this.plates.set(key, l); }
+  private plate(text: string, side: 'us' | 'them', yards?: number, dark = false): Label {
+    const gap = yards === undefined ? '' : yards.toFixed(1), key = `${text}|${side}|${gap}|${dark}`; let l = this.plates.get(key);
+    if (!l) { const open = Number(gap) >= 4, tight = Number(gap) < 2; l = label(text, PLATE[side], gap ? { text: `${gap} yd`, bg: open ? '#dff5e4' : tight ? '#3a1410' : '#fff0b8', ink: open ? '#0f4a2c' : tight ? '#ffd5c8' : '#4a3600' } : undefined, dark); this.plates.set(key, l); }
     return l;
   }
 
@@ -255,7 +260,7 @@ export class Scene3D {
 
   private view(t: number): View {
     const { info, field: f } = this, p = info.play, dir = p.dir, los = info.los ?? f.length / 2, up = new T.Vector3(0, 1, 0), c = this.focus(t);
-    const smooth = (id: string | undefined, span: number) => { const q = info.players.find((k) => k.id === id); if (!q) return null; const s = new T.Vector3(); let n = 0; for (let i = -4; i <= 4; i++) { const a = at(q.path, t + (i * span) / 4, 9); if (a) { s.add(this.spot(a)); n++; } } return n ? s.divideScalar(n) : null; };
+    const smooth = (id: string | undefined, span: number) => { const q = this.actors.find((k) => k.p.id === id); if (!q) return null; const s = new T.Vector3(); let n = 0; for (let i = -4; i <= 4; i++) { const a = at(q.shown, t + (i * span) / 4, 9); if (a) { s.add(this.spot(a)); n++; } } return n ? s.divideScalar(n) : null; };
     if (this.mode === 'above') {
       const xs = info.players.flatMap((q) => between(q.path, p.moments.snap ?? p.start, p.moments.pull ?? p.end).map((s) => s.x)), a = Math.min(los - 7, ...xs), b = Math.max(los + 7, ...xs), fov = 34, tan = Math.tan((fov * Math.PI) / 360);
       // On a wide screen the field lies along the screen, seen from the near sideline like the 2D board.
@@ -288,12 +293,12 @@ export class Scene3D {
     const center = start?.centre && this.actors.find((a) => a.p.id === start.centre);
     let held: T.Vector3 | null = null, aim: T.Vector3 | null = null;
     for (const a of this.actors) {
-      const s0 = at(a.p.path, t, 60), s = s0 && { ...s0 }, g = stepAt(a.steps, t); if (!s || !g) { a.fig.root.visible = false; continue; }
+      const s0 = at(a.shown, t, 60), s = s0 && { ...s0 }, g = stepAt(a.steps, t); if (!s || !g) { a.fig.root.visible = false; continue; }
       const put = this.board?.get(id0(a)), dragged = this.drag?.a === a;
       if (put) { s.x = put.x; s.y = put.y; g.heading = put.heading; g.speed = dragged ? 4 : 0; g.forward = 1; g.lean = 0; if (dragged) g.phase = (this.drag!.dist / cycleLength(4)) * 2 * Math.PI; }
-      const seen = t >= a.p.path[0].t - 0.3 && t <= a.p.path[a.p.path.length - 1].t + 0.3, offence = a.p.side === p.offense, root = a.fig.root, id = a.p.id;
-      root.visible = true; a.fig.fade(seen ? 1 : 0.32); root.position.copy(this.spot(s)); root.rotation.y = Math.atan2(Math.cos(g.heading), -Math.sin(g.heading));
-      const away = clamp((t - snap) / 0.3), v = seen ? g.speed : 0, fwd = V(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y)), side = V(-fwd.z, 0, fwd.x), here = root.position;
+      const offence = a.p.side === p.offense, root = a.fig.root, id = a.p.id;
+      root.visible = true; root.position.copy(this.spot(s)); root.rotation.y = Math.atan2(Math.cos(g.heading), -Math.sin(g.heading));
+      const away = clamp((t - snap) / 0.3), v = g.speed, fwd = V(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y)), side = V(-fwd.z, 0, fwd.x), here = root.position;
       const spot = (ahead: number, right: number, h: number) => here.clone().addScaledVector(fwd, ahead).addScaledVector(side, right).setY(h);
       let look = 0;
       if (ballPos && ball!.by !== id && t > snap) look = Math.atan2(ballPos.x - here.x, ballPos.z - here.z) - root.rotation.y;
@@ -377,11 +382,11 @@ export class Scene3D {
       const me = a.p.id === this.follow, offence = a.p.side === p.offense, eyes = this.mode === 'eyes' && me;
       if (eyes) a.fig.root.visible = false;
       const at = a.fig.root.position, big = me ? 1.22 : 1; a.foot.visible = a.fig.root.visible; a.ring.visible = a.fig.root.visible; a.beam.visible = me && !eyes && this.mode !== 'follow' && this.mode !== 'above';
-      a.foot.position.set(at.x, 0.018, at.z); a.ring.position.set(at.x, 0.03, at.z); a.beam.position.copy(at); a.ring.scale.set(big, big, 1); a.ring.material.color.set(me ? 0xffd21a : RING[a.p.side]); a.ring.material.opacity = me ? 1 : a.fig.solid ? 0.62 : 0.25;
+      a.foot.position.set(at.x, 0.018, at.z); a.ring.position.set(at.x, 0.03, at.z); a.beam.position.copy(at); a.ring.scale.set(big, big, 1); a.ring.material.color.set(me ? 0xffd21a : RING[a.p.side]); const lost = isUnseen(a.p, t) && !this.board?.has(a.p.id); a.ring.material.map = lost ? groundMarks().dashed : groundMarks().ring; a.ring.material.opacity = me || lost ? 1 : 0.62;
       a.route.visible = !eyes && (this.routes === 'all' || (this.routes === 'offence' && offence && (a.p.id !== p.passerId || p.result === 'run')) || (me && this.routes !== 'none')); a.mat.uniforms.uT.value = Math.min(t, this.version?.from[a.p.id] ?? t);
       const dim = this.follow && !me && this.mode !== 'eyes' ? 0.55 : 1; a.mat.uniforms.uS.value = 0.95 * dim; a.mat.uniforms.uF.value = 0.42 * dim; (a.mat.uniforms.uC.value as T.Color).set(me ? 0xffd21a : ROUTE[a.p.side]);
-      const yards = space.find((q) => q.id === a.p.id)?.yards, text = me ? a.name : a.number, key = `${text}|${yards?.toFixed(1) ?? ''}`;
-      if (key !== a.key) { a.key = key; const l = this.plate(text, a.p.side, yards); a.plate.material.map = l.tex; a.plate.userData.ratio = l.ratio; }
+      const yards = space.find((q) => q.id === a.p.id)?.yards, text = me ? a.name : a.number, key = `${text}|${yards?.toFixed(1) ?? ''}|${lost}`;
+      if (key !== a.key) { a.key = key; const l = this.plate(text, a.p.side, yards, lost); a.plate.material.map = l.tex; a.plate.userData.ratio = l.ratio; }
       a.plate.visible = a.fig.root.visible; a.plate.material.opacity = near.size && !near.has(a.p.id) && !offence ? 0.45 : 1; a.plate.material.transparent = true;
       a.plate.position.copy(a.fig.root.position).setY(2.06);
     }

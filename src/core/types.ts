@@ -23,7 +23,8 @@ export type Game = {
   faces?: Partial<Record<Side, string>>; teamKnown?: boolean;
 };
 
-export type TrackPoint = { t: number; x: number; y: number; by: 'ai' | 'hand' };
+/** `guess`: nobody was seen there. The app filled a short gap between two sightings. */
+export type TrackPoint = { t: number; x: number; y: number; by: 'ai' | 'hand' | 'guess' };
 export type Track = { id: string; side?: Side; playerId?: string; points: TrackPoint[]; color?: [number, number, number];
   /** Set by the app, in place of `side`, for someone who stood outside the pitch all through the play. */
   off?: Side };

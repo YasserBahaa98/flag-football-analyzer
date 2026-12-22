@@ -5,6 +5,7 @@ import type { PlayInfo, PlayerInPlay } from './analyze';
 import { ballAt, ballGone } from './ball';
 import { at, between, YPS_TO_MPH, type Sample } from './motion';
 import type { Field, Pt } from './types';
+import { standIn } from './unseen';
 
 /** `real`: as it happened. `hold`: whoever has it keeps it. Otherwise a pass to that player. */
 export type BallPlan = 'real' | 'hold' | { to: string };
@@ -75,7 +76,7 @@ export function whatIf(c: Change, field: Field): PlayInfo {
     else return { ...p };
     if (moved.has(p.id)) done.set(p.id, next[next.length - 1].t);
     const last = next[next.length - 1]; for (let k = 1; k <= 3; k++) next.push({ ...last, t: last.t + k * DT });
-    return { ...p, path: [...past, ...withSpeed(next)] };
+    return { ...p, path: [...past, ...withSpeed(next)], unseen: p.unseen?.filter(([a]) => a < t0).map(([a, b]) => [a, Math.min(b, t0)]) };
   });
   const find = (id?: string) => players.find((p) => p.id === id), moments = { ...m }, next = { ...play, moments };
 
@@ -94,10 +95,7 @@ export function whatIf(c: Change, field: Field): PlayInfo {
   const keepsReal = c.others === 'real' && c.ball === 'real', last = Math.max(t0 + 1, ...[...done.values()].map((t) => t + 0.6), (moments.catch ?? (moments.throw !== undefined ? moments.throw + 0.9 : 0)) + 0.9);
   next.end = Math.min(t0 + 15, keepsReal ? Math.max(play.end, last) : last);
   // Nobody disappears: players wait where they are once their path runs out.
-  for (const p of players) {
-    const e = p.path[p.path.length - 1];
-    if (e && e.t < next.end) p.path = [...p.path, { ...e, t: e.t + DT, vx: 0, vy: 0, speed: 0 }, { ...e, t: next.end, vx: 0, vy: 0, speed: 0 }];
-  }
+  for (const p of players) p.path = standIn(p.path, p.path[0]?.t ?? 0, next.end, field);
   return { ...base, play: next, players, open: undefined, throwAt: undefined, yac: undefined };
 }
 

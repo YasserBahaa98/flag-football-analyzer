@@ -73,6 +73,10 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **Where on the pitch.** Both sidelines are 25 yards apart and the yard lines 5, which fits the paint in only a few ways. The exact yard line is named only where a sideline is seen to stop at an end line. Cameras mostly stand still between plays, so what one play shows holds for the others. Without paint, all plays together must fit on the pitch. A play is only ever moved as a whole, never turned or bent, and someone who steps out stays out.
 
+**Someone who is not seen stays solid, with a dark label.** Players used to turn faint or stop in mid-stride, which looked like a fault. Now they slow down and wait where they were last seen, inside the pitch. Gaps the app filled in are saved as guesses and drawn dashed, never as sightings.
+
+**A changed shirt means a changed person.** When two players cross, the line can hop to the other one. If the shirt turns into another colour and stays that way, the path is cut there. When two people fit about equally well after more than a second, the pieces are left apart rather than guessed.
+
 **Teams by shirt.** Red and navy are about equally dark, so comparing brightness split the teams wrongly. Colour now counts for more than brightness, and each team gets its best five by shirt and side of the line.
 
 **The ball is shown only while there is something to go by.** It flies from the centre to the quarterback and is hidden after 2.5 seconds unless a throw, catch or run is marked. It used to stay with the quarterback while others were running with it.

@@ -130,7 +130,7 @@ function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game;
       editPlay(play.id, (p) => {
         const k = p.tracks.find((q) => q.id === sel); if (!k) return;
         // A hand-placed point replaces AI points around it, since the AI was wrong there.
-        k.points = [...k.points.filter((q) => Math.abs(q.t - t) > (q.by === 'ai' ? 0.24 : 0.05)), { t, ...pt, by: 'hand' as const }].sort((a, b) => a.t - b.t);
+        k.points = [...k.points.filter((q) => Math.abs(q.t - t) > (q.by === 'hand' ? 0.05 : 0.24)), { t, ...pt, by: 'hand' as const }].sort((a, b) => a.t - b.t);
       });
       if (t < play.end - 0.05) { source.pause(); void source.seek(Math.min(play.end, t + 0.5)); }
     }

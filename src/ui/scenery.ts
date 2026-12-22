@@ -128,8 +128,8 @@ export function surroundings(f: Field) {
   return out;
 }
 
-/** Small soft pictures laid on the grass: a shadow under the feet, and a ring that marks the team. */
-let marks: { shadow: T.Texture; ring: T.Texture; beam: T.Texture } | null = null;
+/** Small soft pictures laid on the grass: a shadow under the feet, and a ring that marks the team, dashed for someone who is not seen in the video. */
+let marks: { shadow: T.Texture; ring: T.Texture; dashed: T.Texture; beam: T.Texture } | null = null;
 export function groundMarks() {
   if (marks) return marks;
   const paint = (w: number, h: number, fn: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d')!); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; };
@@ -137,6 +137,7 @@ export function groundMarks() {
   marks = {
     shadow: paint(128, 128, round([[0, 'rgba(6,20,8,.72)'], [0.35, 'rgba(6,20,8,.45)'], [1, 'rgba(6,20,8,0)']])),
     ring: paint(128, 128, round([[0, 'rgba(255,255,255,.1)'], [0.62, 'rgba(255,255,255,.2)'], [0.74, 'rgba(255,255,255,.3)'], [0.78, 'rgba(255,255,255,1)'], [0.87, 'rgba(255,255,255,1)'], [0.91, 'rgba(255,255,255,.22)'], [1, 'rgba(255,255,255,0)']])),
+    dashed: paint(128, 128, (g) => { g.strokeStyle = '#fff'; g.lineWidth = 8; for (let i = 0; i < 9; i++) { g.beginPath(); g.arc(64, 64, 54, (i * Math.PI) / 4.5, ((i + 0.55) * Math.PI) / 4.5); g.stroke(); } }),
     beam: paint(4, 128, (g) => { const s = g.createLinearGradient(0, 0, 0, 128); s.addColorStop(0, 'rgba(255,255,255,0)'); s.addColorStop(1, 'rgba(255,255,255,.62)'); g.fillStyle = s; g.fillRect(0, 0, 4, 128); }),
   };
   return marks;
