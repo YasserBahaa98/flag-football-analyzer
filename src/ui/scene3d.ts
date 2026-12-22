@@ -6,6 +6,7 @@ import { calm } from '../core/line';
 import { cycleLength, gait, stepAt, type Step } from '../core/gait';
 import { at, between } from '../core/motion';
 import type { Field, Project, Pt } from '../core/types';
+import { glide, type Stand } from './glide';
 import { Figure, football, KITS, type Pose } from './figure';
 
 export type CamMode = 'free' | 'side' | 'above' | 'qb' | 'defence' | 'follow' | 'eyes' | 'roam';
@@ -62,7 +63,7 @@ export class Scene3D {
   private flight: { mesh: T.Mesh; mat: T.ShaderMaterial; a: T.Vector3; b: T.Vector3 } | null = null;
   private gaps: { line: T.Mesh; mat: T.MeshBasicMaterial }[] = []; private plates = new Map<string, Label>();
   private info!: PlayInfo; private real!: PlayInfo; private version: Version | null = null; private air = new T.Group(); private mine = new T.Group(); private t = 0; private raf = 0; private dirty = true; private gone = false; private W = 1; private H = 1;
-  private move: { from: { pos: T.Vector3; q: T.Quaternion; fov: number }; t0: number } | null = null; private freeSet = false; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private move: { from: Stand; to?: Stand; t0: number } | null = null; private freeSet = false; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   mode: CamMode = 'free'; follow?: string; routes: RouteMode = 'offence'; space = false; smooth = true;
   private board: Map<string, Placed> | null = null; private drag: { a: Actor; pts: Pt[]; from: Pt; grip: T.Vector3; dist: number; live?: T.Mesh } | null = null;
   private yaw = 0; private pitch = 0; private held = new Set<string>(); private clock = performance.now();
@@ -231,18 +232,22 @@ export class Scene3D {
   set(o: { routes?: RouteMode; space?: boolean; smooth?: boolean }) { const redraw = o.smooth !== undefined && o.smooth !== this.smooth && !!this.info; Object.assign(this, o); if (redraw) { this.routesOnGrass(); this.pinkLines(); } this.dirty = true; }
 
   setMode(mode: CamMode, follow?: string) {
-    if (mode === 'roam' && this.mode !== 'roam') { const d = this.cam.getWorldDirection(V()); this.yaw = Math.atan2(d.x, d.z); if (this.mode === 'above') this.yaw = this.info.play.dir > 0 ? Math.PI / 2 : -Math.PI / 2; this.pitch = clamp(Math.asin(clamp(d.y, -1, 1)), -1.2, 0.6); if (this.mode === 'above') this.cam.position.set(this.cam.position.x - this.info.play.dir * 14, 12, 0), this.pitch = -0.6; this.move = null; }
-    const same = mode === this.mode && (follow === this.follow || !['follow', 'eyes'].includes(mode)), first = !this.freeSet;
-    if (!same && !first && !this.calm && mode !== 'roam') this.move = { from: { pos: this.cam.position.clone(), q: this.cam.quaternion.clone(), fov: this.cam.fov }, t0: performance.now() };
+    const was = this.mode, same = mode === was && (follow === this.follow || !['follow', 'eyes'].includes(mode)), first = !this.freeSet, stand = (): Stand => ({ pos: this.cam.position.clone(), q: this.cam.quaternion.clone(), fov: this.cam.fov }), from = stand();
     this.mode = mode; this.follow = follow; this.orbit.enabled = mode === 'free';
+    if (mode === 'roam' && !same) {
+      // Free roam starts from the current view. From straight above there is no "ahead", so it comes down behind the play.
+      const d = this.cam.getWorldDirection(V()), dir = this.info.play.dir; this.yaw = was === 'above' ? (dir * Math.PI) / 2 : Math.atan2(d.x, d.z); this.pitch = was === 'above' ? -0.6 : clamp(Math.asin(clamp(d.y, -1, 1)), -1.2, 0.6);
+      if (was === 'above') this.cam.position.set(this.cam.position.x - dir * 14, 12, 0); this.dirty = true; this.move = null; this.roam();
+    }
     if (mode === 'free' && (first || !same)) this.resetFree();
+    if (!same && !first && !this.calm) this.move = { from, to: mode === 'free' || mode === 'roam' ? stand() : undefined, t0: performance.now() };
     this.freeSet = true; this.dirty = true;
   }
   /** Free roam: walk or fly with the keys, look around with the mouse. */
   key(code: string, down: boolean) { if (down) this.held.add(code); else this.held.delete(code); }
   letGo() { this.held.clear(); }
   private roam() {
-    const now = performance.now(), dt = Math.min(0.1, (now - this.clock) / 1000); this.clock = now; if (this.mode !== 'roam') return;
+    const now = performance.now(), dt = Math.min(0.1, (now - this.clock) / 1000); this.clock = now; if (this.mode !== 'roam' || this.move) return;
     const on = (...k: string[]) => Number(k.some((q) => this.held.has(q))), ahead = on('KeyW') - on('KeyS'), side = on('KeyD') - on('KeyA'), up = on('KeyE') - on('KeyQ');
     if (ahead || side || up) { const v = (on('ShiftLeft', 'ShiftRight') ? 26 : 11) * dt, s = Math.sin(this.yaw), c = Math.cos(this.yaw), p = this.cam.position; p.x += (s * ahead - c * side) * v; p.z += (c * ahead + s * side) * v; p.y += up * v * 0.7; this.dirty = true; }
     if (this.dirty) { const p = this.cam.position, L = this.field.length; p.set(clamp(p.x, -45, L + 45), clamp(p.y, 0.6, 45), clamp(p.z, -60, 60)); this.cam.up.set(0, 1, 0); const k = Math.cos(this.pitch); this.cam.lookAt(p.x + Math.sin(this.yaw) * k, p.y + Math.sin(this.pitch), p.z + Math.cos(this.yaw) * k); this.cam.fov = this.fov(52); this.cam.updateProjectionMatrix(); }
@@ -358,13 +363,12 @@ export class Scene3D {
     if (!this.info || !this.W) return;
     this.dirty = false; const { t, cam, info } = this, p = info.play;
     if ((this.mode !== 'free' && this.mode !== 'roam') || this.move) {
-      const v = this.mode === 'free' ? null : this.view(t);
+      const v = this.mode === 'free' || this.mode === 'roam' ? null : this.view(t);
       if (v) { cam.up.copy(v.up); cam.position.copy(v.pos); cam.lookAt(v.look); cam.fov = v.fov; }
       if (this.move) {
         const k = clamp((performance.now() - this.move.t0) / 850), e = ease(k), { from } = this.move;
-        if (!v) { cam.up.set(0, 1, 0); this.freePose ??= { pos: cam.position.clone(), fov: cam.fov }; cam.position.copy(this.freePose.pos); cam.fov = this.freePose.fov; cam.lookAt(this.orbit.target); }
-        cam.position.lerpVectors(from.pos, cam.position, e); cam.quaternion.slerpQuaternions(from.q, cam.quaternion, e); cam.fov = mix(from.fov, cam.fov, e);
-        if (k >= 1) { this.move = null; this.freePose = undefined; this.dirty = true; }
+        if (!v) cam.up.set(0, 1, 0); glide(cam, from, (!v && this.move.to) || { pos: cam.position, q: cam.quaternion, fov: cam.fov }, e);
+        if (k >= 1) { this.move = null; this.dirty = true; }
       }
       cam.updateProjectionMatrix();
     }
@@ -393,7 +397,6 @@ export class Scene3D {
     this.arrange();
     this.gl.render(this.scene, cam); this.onFrame?.(this.gl.domElement);
   }
-  private freePose?: { pos: T.Vector3; fov: number };
 
   /** Keep labels one size on screen and lift the ones that would cover each other. */
   private arrange() {

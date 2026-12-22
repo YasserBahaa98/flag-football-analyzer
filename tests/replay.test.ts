@@ -1,4 +1,6 @@
+import { PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
+import { glide } from '../src/ui/glide';
 import { playInfo } from '../src/core/analyze';
 import { ballAt, spaceAt } from '../src/core/ball';
 import { cycleLength, gait, stepAt } from '../src/core/gait';
@@ -9,6 +11,12 @@ const line = (vx: number, vy: number, n = 40): Sample[] => Array.from({ length: 
 const proj = demoProject(), infos = proj.plays.map((p) => playInfo(proj, p));
 
 describe('3D replay', () => {
+  it('turns the camera as it moves from one view to another', () => {
+    const stand = (x: number, lx: number, fov: number) => { const c = new PerspectiveCamera(fov); c.position.set(x, 5, 20); c.lookAt(lx, 1, 0); return { pos: c.position.clone(), q: c.quaternion.clone(), fov }; };
+    const from = stand(-20, 0, 40), cam = new PerspectiveCamera(60); cam.position.set(20, 9, -20); cam.lookAt(0, 1, 0); const to = { pos: cam.position.clone(), q: cam.quaternion.clone(), fov: 60 }, whole = from.q.angleTo(to.q); expect(whole).toBeGreaterThan(1);
+    // The goal is the camera itself, as in the app. This once left the direction stuck until the very end.
+    for (const e of [0, 0.25, 0.5, 0.75, 1]) { cam.position.copy(to.pos); cam.quaternion.copy(to.q); cam.fov = 60; glide(cam, from, { pos: cam.position, q: cam.quaternion, fov: cam.fov }, e); expect(from.q.angleTo(cam.quaternion)).toBeCloseTo(whole * e, 4); expect(cam.position.distanceTo(from.pos)).toBeCloseTo(to.pos.distanceTo(from.pos) * e, 4); expect(cam.fov).toBeCloseTo(40 + 20 * e, 6); }
+  });
   it('moves the legs in step with the distance covered, so feet do not slide', () => {
     const g = gait(line(6, 0), () => null, () => [0.8, 2.2]), a = stepAt(g, 1)!, b = stepAt(g, 2)!;
     expect(((b.phase - a.phase) / (2 * Math.PI)) * cycleLength(6)).toBeCloseTo(6, 1);
