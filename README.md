@@ -2,7 +2,7 @@
 
 **Open it: https://yasserbahaa98.github.io/flag-football-analyzer/** (best on a laptop, in Chrome or Edge)
 
-A free web app that helps a flag football team learn from its own game video. You cut the video into plays, follow the players, and get 3D replays, player profiles, team habits, a practice plan and reports you can send to a phone.
+A free web app that helps a flag football team learn from its own game video. Choose a video and it finds the plays, follows the players and builds a 3D replay of each one by itself. You also get player profiles, team habits, a practice plan and reports you can send to a phone.
 
 - **Free.** No account, no subscription, nothing to install.
 - **Private.** The video is never uploaded. It stays on your computer, and so does everything you type.
@@ -14,20 +14,22 @@ Open the app and press **Try the demo season**. It has three made-up games, so y
 
 ## Filming: this matters most
 
-1. **Keep the camera completely still during a play.** Use a tripod or clamp the phone to a fence. Do not pan or zoom. If the camera moves, the app hides the yard figures.
-2. **Film from the sideline, as high as you safely can.** A stand, a ladder platform or a tall tripod all help. In our made-up test plays, positions were more than twice as accurate from 6 yards up as from 2.
-3. **Turn the phone sideways** and get at least **4 cones or line corners** in the picture, spread out. 5 or more is better, because then the app can check itself.
-4. **Give the two teams clearly different shirt colours.**
-5. **On an iPhone**, choose Settings > Camera > Formats > **Most Compatible**. Some browsers cannot open the other format.
-6. **Ask before you film.** Get permission from the players, and from parents if anyone is under 18. Take care with who receives reports.
+1. **Stay in one spot at the side of the field, as high as you safely can.** A stand, a ladder platform or a tall tripod all help a lot. Turning the camera to follow the play is fine. Walking with it is not.
+2. **Keep every player in the picture.** Someone who is never filmed cannot appear in the replay. Avoid zooming.
+3. **Do not cut the video during a play.** Edited highlights with close-ups and several cameras mostly cannot be turned into replays.
+4. **Turn the phone sideways**, and use 1080p or better.
+5. **Give the two teams clearly different shirt colours.** Painted yard lines help too: with them the yards are measured, without them they are estimated.
+6. **On an iPhone**, choose Settings > Camera > Formats > **Most Compatible**. Some browsers cannot open the other format.
+7. **Ask before you film.** Get permission from the players, and from parents if anyone is under 18. Take care with who receives reports.
 
 ## Using it
 
 Use Chrome or Edge on a computer for the film work. Reports are made for phones.
 
-1. **Film room > Tag.** Open the video. Mark where a play starts and ends, then the snap, throw, catch and flag pull. Add the down, the play name and the result.
-2. **Field.** Click a cone or corner in the video, then the same spot on the small field. Do at least 4. You do this once per camera position, not once per play.
-3. **Players.** Press **Find players with AI**, then say who is who. Fix mistakes with *Join*, *Split* and *Correct by clicking*. You can also press **Trace a player** and do it all by hand.
+1. **Film room.** Add a game, set how many play on each side, and choose the video. The app works through it and adds each play as soon as it is ready. Keep the page open. You can use other pages meanwhile.
+2. **Say which shirts are yours** when it asks. It then knows your team in the other plays too.
+3. **Check the plays.** Each one lists what the app was unsure about, such as the exact snap or the direction. In **Players**, click someone to say who it is, and fix mistakes with *Join*, *Split* and *Correct by clicking*. In **Field**, yellow lines are drawn over the real video so you can see whether the app understood the ground. In **Tag**, add the throw, catch, flag pull and result: the app does not guess those.
+   - **By hand:** you can still mark where a play starts and ends, match 4 spots on the field when the camera stands still, and trace players yourself. **Do it all for me** builds the replay for a play you marked.
 4. **Notes.** Draw on the picture and leave a comment for a player.
 5. **Replay.** Watch the play in 3D: turn it with the mouse, roam freely, or pick the sideline, overhead, quarterback, defence or a player's own view. **Who was open at the throw?** compares every receiver's space, and **Show space** draws it on the field. **Save clip** makes a video for the team chat. **Smooth lines** takes small wiggles out of the drawn running lines; switch it off to see them exactly as tracked.
    - **Video side by side:** the real video and the 3D replay play together from one set of controls, at the same moment. Click a player in either one to highlight them in both. Scroll on the video to zoom in, drag to move the picture. With **What if?**, the left shows what really happened and the right shows your version. **Save clip** then saves both in one video. The demo game is made up, so there it shows a drawing instead of real footage. After reopening the app, choose the video file again first.
@@ -38,7 +40,7 @@ Only the paths on the ground come from your video. Arms, legs, the way players f
 6. **Players, Team and Practice plan** fill themselves in. Every finding links to the plays behind it.
 7. **Share and save.** Make a report file for a player or the team, and download spreadsheets.
 
-You get a lot from step 1 alone: success rates, tendencies and the play library need only tags. Steps 2 and 3 add yards, speeds and replays, so start with your most important plays.
+Success rates, tendencies and the play library need only the tags.
 
 **Download a backup after every session** (Share and save). Your work is stored in one browser on one computer, and clearing browser data deletes it. The backup also moves your work to another computer. It does not contain the video.
 
@@ -59,22 +61,28 @@ The app does not need Claude and never contacts it. On *Share and save*, **Copy 
 
 These are middle values: half the errors are bigger. The top speed on a single play is off by more than 10 to 18% about one time in ten. Compare a player with themselves over several plays, and do not treat small differences as real. Real footage will be less accurate than made-up plays, and yards have **not** been checked against a measured real field.
 
-**On one real play, filmed badly for this purpose** (5.4 seconds, low camera that swings with the play):
+**Fully automatic, on real video.** The first four minutes of one 7-a-side game with painted yard lines, filmed from a stand by someone turning the camera, with both teams in nearly the same shirts. The app was set to 5 a side and nobody helped it:
 
-- The AI took 38 seconds on 3 processor cores without a graphics card, after a one-time 31 MB download. A computer with a supported graphics card should be faster, but that has not been tested.
-- For about the first 3 seconds, players on the field mostly kept their own track. The three nearest the camera were followed correctly for as long as they were in the picture.
-- When the camera swung, players bunched in the middle swapped tracks or were lost.
-- It gave 27 tracks, because people on the sideline were included. Mapping the field first is meant to remove people outside it, but this clip could not be mapped.
-- At least one player was put on the wrong team.
+| What | Result |
+|---|---|
+| Real plays turned into replays | 7 of 7 |
+| Other stretches wrongly turned into replays | 0 of 5 looked at closely |
+| Direction of the offence | right on 6 of 7; the wrong one was flagged as unsure |
+| Quarterback | right on 5, a referee on 1, blank on 1 |
+| Players followed | 8 to 10 per play. Some are missed, and a bystander is sometimes included |
+| Top speeds | mostly 5 to 17 mph; the few near 20 are probably too high |
 
-So expect to spend time correcting the AI on every play. A still, high camera should do better, but it has not been tried on real footage yet.
+The rules were adjusted on this same game, so expect worse on yours. Low, shaky video without lines works poorly: players are missed and the direction is often a guess. Edited television highlights mostly give no replay.
+
+**Speed.** On a computer without a usable graphics card, a 46-second clip took 7 to 11 minutes while other work was running, so a full game could take many hours. A graphics card should be much faster, but that has not been measured.
 
 ### Other limits
 
+- The yard line is not known, so automatic plays are placed at midfield.
 - The ball is not tracked. Its path is drawn from the throw and catch you mark.
 - Room and "who was open" need at least as many defenders followed as receivers.
 - Body technique, such as throwing motion or footwork, is not analysed.
-- Tested in Chrome's engine on Linux only. Not tested: Safari, Firefox, Windows, Mac, graphics card mode, iPhone HEVC video, or a full-length game file.
+- Tested in Chrome's engine on Linux only. Not tested: Safari, Firefox, Windows, Mac, graphics card mode, iPhone HEVC video, a full-length game file, or phone video of a small flag field.
 
 ## Putting it online for free
 

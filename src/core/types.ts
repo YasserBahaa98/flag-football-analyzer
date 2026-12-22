@@ -15,6 +15,12 @@ export type Game = {
   video?: { name: string; duration: number; aspect: number };
   mappings: Mapping[];
   demo?: number;
+  /** Average shirt colours, learned from the video. */
+  shirts?: Partial<Record<Side, [number, number, number]>>;
+  /** Set once the whole video has been searched for plays. */
+  searched?: boolean;
+  /** A small picture of one player from each team, and whether you have said which one is yours. */
+  faces?: Partial<Record<Side, string>>; teamKnown?: boolean;
 };
 
 export type TrackPoint = { t: number; x: number; y: number; by: 'ai' | 'hand' };
@@ -40,11 +46,28 @@ export type Play = {
   losX?: number;
   mappingId?: string;
   cameraMoved?: boolean;
+  /** Set when the app made this play by itself. */
+  view?: View; auto?: { doubts: Doubt[] };
   tracks: Track[]; drawings: Drawing[]; comments: Comment[];
 };
 
+/** How the camera stood during a play, worked out from the picture itself. It turns positions in a moving picture into yards. */
+export type View = {
+  method: 'lines' | 'people'; aspect: number;
+  /** Camera height above the ground, in yards. */
+  height: number;
+  /** Where the camera pointed (3x3 rotation, row by row) and its zoom, a few times a second. */
+  poses: { t: number; r: number[]; f: number }[];
+  /** A spot on the ground measured from the camera, the same spot on the field, and which way the field runs there. */
+  from: Pt; at: Pt; along: Pt;
+};
+/** What the app worked out by itself and is not certain about. */
+export type Doubt = 'snap' | 'teams' | 'way' | 'yards' | 'people';
+
 export type Project = {
   version: 1; id: 'team' | 'demo'; teamName: string; field: Field;
+  /** Players on each side; 5 if not set. */
+  size?: number;
   players: Player[]; games: Game[]; plays: Play[];
 };
 

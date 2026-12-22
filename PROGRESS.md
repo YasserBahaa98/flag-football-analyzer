@@ -6,19 +6,22 @@ Guided start and demo season, film room, field mapping, AI and hand tracking, ca
 ## Added after v1
 Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "What if?": pause, drag players, choose the ball, play it, go back. Published on GitHub Pages. Real video and replay side by side on one clock.
 
+**Automatic replays:** choosing a video now finds the plays, follows the turning camera, works out the ground (painted lines, or people's heights without them), follows the players and builds the replays. Camera changes in the replay now turn as well as move.
+
 **Milestone:** commit `c4b9cfc` is the version before smooth running lines. The smoothing is one separate commit after it, so it can be undone alone with `git revert`.
 
-Checked: 36 unit tests, 37 browser checks from opening a video to a player report, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
+Checked: 47 unit tests, 38 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
 
 ## Not tested
-Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, graphics card mode, HEVC video, full-length game files, yards on a real measured field, a real play from a still camera, real coaches using it.
+Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, graphics card mode, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
 
 ## Next, in order
-1. Film one real play with a still, high camera and 5 or more cones at measured spots. Check yards and tracking on it.
-2. Watch a coach use it without help, and fix where they get stuck.
-3. Speed up correcting tracks, which is where most of the time goes.
-4. Build a play by hand, by dragging players on an empty field, for video that is too shaky or moving to track.
-5. Consider compensating for small camera movement.
+1. Run it on the team's own video, and on a second lined game. The rules were set on one game, so this is the real test.
+2. Time it on a computer with a graphics card, and on a full game.
+3. Check yards against 5 or more cones at measured spots.
+4. Watch a coach use it without help, and fix where they get stuck.
+5. Build a play by hand, by dragging players on an empty field. The owner asked to be reminded of this later.
+6. Low, shaky video without lines: players are missed and the direction is often a guess.
 
 ## Resuming work
 `npm install && npm run build && npm test && npm run e2e`. Real footage and model files are never committed.

@@ -1,0 +1,49 @@
+// One stretch of video in, one finished play out. No browser parts in here, so it can be tested and measured on its own.
+import type { Gray } from '../core/camera';
+import type { Doubt, Field, Pt, TrackPoint, View } from '../core/types';
+import { solveShot, type Frame } from './field';
+import { pyramid } from './flow';
+import { segments } from './lines';
+import { followPeople, type Seen } from './people';
+import { readPlay } from './reading';
+import { CameraFollower } from './view';
+
+type Color = [number, number, number];
+export type Made = {
+  start: number; end: number; snap: number; dir: 1 | -1; view: View; doubts: Doubt[];
+  /** Whose shirts are whose is not known here, only who had the ball. */
+  tracks: { offence: boolean; passer: boolean; color?: Color; points: TrackPoint[] }[];
+  colors?: { offence: Color; defence: Color };
+};
+export type Outcome = { made: Made } | { why: 'short' | 'ground' | 'people' | 'calm' };
+
+export class Shot {
+  private frames: Frame[] = []; private seen: Seen[][] = []; private camera = new CameraFollower(1.2);
+  constructor(private aspect: number) {}
+  /** `small` is 270 rows high; `big` (540 rows) is only needed every third frame, to look for painted lines. */
+  add(t: number, small: Gray, people: Seen[], big?: Gray) {
+    const pose = this.camera.add(t, pyramid(small), people);
+    this.seen.push(people); this.frames.push({ pose, people: this.frames.length % 3 ? [] : people, lines: big ? segments(big, people) : [] });
+  }
+  finish(opt: { size: number; field: Field; noLines?: boolean; /** Set when a person marked this play, so it is not second-guessed. */ trust?: boolean }): Outcome {
+    // A cut in the video breaks the camera path, so only the longest unbroken part is used.
+    let a = 0, best = [0, 0]; for (let i = 1; i <= this.frames.length; i++) if (i === this.frames.length || !this.frames[i].pose.ok) { if (i - a > best[1] - best[0]) best = [a, i]; a = i; }
+    const [from, to] = best, still = this.camera.graphics(), clear = (p: Pt) => !still.some((g) => p.x > g.x - 0.005 && p.x < g.x + g.w + 0.005 && p.y > g.y - 0.01 && p.y < g.y + g.h + 0.01);
+    const frames = this.frames.slice(from, to).map((f, i) => ({ ...f, pose: i ? f.pose : { ...f.pose, ok: true }, lines: f.lines.filter((l) => clear(l.a) && clear(l.b)) })), links = this.camera.links.slice(from, to).map((l) => ({ ...l, from: l.from < from ? -1 : l.from - from })), seen = this.seen.slice(from, to);
+    if (frames.length < 20 || frames[frames.length - 1].pose.t - frames[0].pose.t < 3) return { why: 'short' };
+    const shot = solveShot(frames, links, this.aspect, 1.1 / 270, { noLines: opt.noLines }); if (!shot) return { why: 'ground' };
+    const t0 = frames[0].pose.t, t1 = frames[frames.length - 1].pose.t, grid = shot.paint?.grid, paths = followPeople(shot.poses.map((pose, i) => ({ pose, seen: seen[i] })), shot.height, this.aspect);
+    const r = readPlay(paths, t0, t1, { across: grid ? shot.paint!.angle + (grid.across * Math.PI) / 2 : undefined, size: opt.size, width: opt.field.width, height: shot.height, lens: shot.poses[0].f });
+    if (!r) return { why: 'people' };
+    if (!opt.trust && (r.reach < 3 || (r.burst ? r.burst < 2.2 || r.pace < 3 : r.pace < 4.2))) return { why: 'calm' };
+    const dir: 1 | -1 = r.down.x >= 0 ? 1 : -1, start = Math.max(t0, r.snap - 2), end = Math.min(t1, r.end + 0.7), n = (v: number, d = 5) => Number(v.toFixed(d)), doubts: Doubt[] = [];
+    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!grid) doubts.push('yards'); if (r.actors.length < opt.size * 2) doubts.push('people');
+    const view: View = {
+      method: grid ? 'lines' : 'people', aspect: this.aspect, height: n(shot.height, 3),
+      poses: shot.poses.filter((p) => p.t > start - 0.5 && p.t < end + 0.5).map((p) => ({ t: n(p.t, 3), r: p.r.map((v) => n(v, 6)), f: n(p.f) })),
+      from: { x: n(r.ball.x, 3), y: n(r.ball.y, 3) }, at: { x: opt.field.length / 2, y: opt.field.width / 2 }, along: { x: n(r.down.x * dir), y: n(r.down.y * dir) },
+    };
+    const tracks = r.actors.map((q, i) => ({ offence: q.team === r.offence, passer: i === r.passer, color: q.path.color?.map((v) => Math.round(v)) as Color | undefined, points: q.path.pts.filter((p) => p.t >= start - 0.3 && p.t <= end + 0.3).map((p) => ({ t: n(p.t, 3), x: n(p.img.x), y: n(p.img.y), by: 'ai' as const })) })).filter((q) => q.points.length > 3);
+    return { made: { start: n(start, 3), end: n(end, 3), snap: n(r.snap, 3), dir, view, doubts, tracks, colors: r.sure.teams ? { offence: r.colors[r.offence]!, defence: r.colors[1 - r.offence]! } : undefined } };
+  }
+}

@@ -20,7 +20,7 @@ abstract class Base {
 export class VideoSource extends Base implements Source {
   el: HTMLVideoElement; demo = false;
   private raf = 0; private url: string;
-  private constructor(file: File) {
+  private constructor(readonly file: File) {
     super();
     this.url = URL.createObjectURL(file);
     this.el = document.createElement('video');

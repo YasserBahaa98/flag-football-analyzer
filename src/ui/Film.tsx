@@ -4,6 +4,8 @@ import { playInfo } from '../core/analyze';
 import { uid, RESULTS, type Drawing, type Game, type Mapping, type Moment, type Play, type Project, type Pt, type Result, type Side, type Track } from '../core/types';
 import { cameraMoved, getEngine, grayFrame, packGray, suggestTracks, type Progress, type Shirts } from '../detect/client';
 import { clock, Jersey, Modal, outcome, playNumber, Seg, who } from './bits';
+import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, useJob } from './auto';
+import { viewMap } from '../core/view';
 import { canUndo, edit, editPlay, go, href, undo, useStore } from './store';
 import { setSource, step, still, useSource, useTime, VideoSource, type Source } from './source';
 
@@ -52,8 +54,8 @@ function GameForm({ onClose }: { onClose: () => void }) {
 }
 
 export function OpenVideo({ game }: { game: Game }) {
-  const [state, setState] = useState<'idle' | 'opening' | 'bad'>('idle'), [other, setOther] = useState<{ s: VideoSource; name: string } | null>(null), input = useRef<HTMLInputElement>(null);
-  const use = (s: VideoSource, name: string) => { edit((p) => { p.games.find((g) => g.id === game.id)!.video = { name, duration: s.duration, aspect: s.aspect }; }); setSource(game.id, s); };
+  const [state, setState] = useState<'idle' | 'opening' | 'bad'>('idle'), [other, setOther] = useState<{ s: VideoSource; name: string } | null>(null), input = useRef<HTMLInputElement>(null), [auto, setAuto] = useState(true), proj = useStore(), fresh = !game.video && !proj.plays.some((p) => p.gameId === game.id);
+  const use = (s: VideoSource, name: string) => { if (fresh && auto) void startAuto(game, s); edit((p) => { p.games.find((g) => g.id === game.id)!.video = { name, duration: s.duration, aspect: s.aspect }; }); setSource(game.id, s); };
   const open = async (file?: File) => {
     if (!file) return;
     setState('opening');
@@ -67,7 +69,8 @@ export function OpenVideo({ game }: { game: Game }) {
   return (
     <div class="panel empty" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void open(e.dataTransfer?.files[0]); }}>
       <h2>{game.video ? `Open "${game.video.name}" again` : 'Choose the game video'}</h2>
-      <p>{game.video ? 'Browsers cannot keep videos open between visits. Your plays, tags and tracks are saved and will reappear.' : 'Pick a file or drop it here. It is read directly from your computer and is never uploaded.'}</p>
+      <p>{game.video ? 'Browsers cannot keep videos open between visits. Your plays, tags and tracks are saved and will reappear.' : 'Pick a file or drop it here. The app finds the plays, follows the players and builds the 3D replays by itself. The video is read directly from your computer and is never uploaded.'}</p>
+      {fresh && <div class="row" style="justify-content:center"><label class="row small">Players on each side <select class="in" style="width:auto" value={String(sizeOf(proj))} onChange={(e) => { const v = Number(e.currentTarget.value); edit((p) => { p.size = v; }); }}>{[4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n}</option>)}</select></label><label class="check small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.currentTarget.checked)} />Find the plays for me</label></div>}
       <input ref={input} type="file" accept="video/*,.mp4,.mov,.m4v,.webm" class="sr" aria-label="Choose video file" onChange={(e) => open(e.currentTarget.files?.[0])} />
       <button class="btn go big" disabled={state === 'opening'} onClick={() => input.current?.click()}>{state === 'opening' ? 'Opening…' : 'Choose video'}</button>
       {other && <div class="note warn" role="alert" style="text-align:left"><b>This looks like a different video.</b><br />"{other.name}" is {clock(other.s.duration)} long, but this game's video was {clock(game.video!.duration)}. Your plays would show at the wrong moments. Choose the original file, or <button class="link" onClick={() => use(other.s, other.name)}>use this one anyway</button>.</div>}
@@ -77,7 +80,7 @@ export function OpenVideo({ game }: { game: Game }) {
 }
 
 function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game; playId?: string; at: string | null; startTab: Tab | null }) {
-  const source = useSource(game.id, game.demo);
+  const source = useSource(game.id, game.demo), busy = !!useJob(game.id)?.run;
   const plays = proj.plays.filter((p) => p.gameId === game.id).sort((a, b) => a.start - b.start);
   const play = plays.find((p) => p.id === playId);
   const [tab, setTab] = useState<Tab>(startTab ?? 'tag'), [sel, setSel] = useState<string | null>(null);
@@ -134,7 +137,8 @@ function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game;
           <Stage {...{ source, play, tab, sel, setSel, mode, pending, mapping, proj, zoom, tool, draft, setDraft, clickAt }} />
           <Controls {...{ source, plays, play, select, zoom, setZoom, mark, start, finish }} />
         </div>
-        {!play && plays.length === 0 && <div class="note"><b>Cut the video into plays.</b> Press "Start of play" just before the snap and "End of play" after the flag pull. Shortcuts: <b>[</b> and <b>]</b>, space to play, arrow keys to step one frame.</div>}
+        <AutoBar proj={proj} game={game} source={source} />
+        {!play && plays.length === 0 && !busy && <div class="note"><b>Cut the video into plays.</b> Press "Start of play" just before the snap and "End of play" after the flag pull. Shortcuts: <b>[</b> and <b>]</b>, space to play, arrow keys to step one frame.</div>}
         <div class="panel"><div class="row between" style="margin-bottom:8px"><h2>Plays</h2><span class="muted small">{plays.length} in this game</span></div>
           <div class="plist">{plays.map((p) => { const i = playInfo(proj, p); return (
             <button key={p.id} aria-current={p.id === play?.id} onClick={() => select(p)}><span class={`dot ${p.offense}`} title={p.offense === 'us' ? 'Our ball' : 'Their ball'} /><b class="num">{playNumber(proj, p)}</b>
@@ -144,6 +148,7 @@ function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game;
       <div class="panel" style="position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto">
         {!play ? <div class="empty"><h2>Pick a play</h2><p>Choose one from the list or the timeline, or cut a new one.</p></div> : <>
           <div class="steps" role="tablist">{steps.map(([k, l, ok]) => <button role="tab" key={k} aria-selected={tab === k} onClick={() => { setTab(k); setTool(null); setPending(null); }}>{l}{ok && <span class="ok" aria-label="done"> ✓</span>}</button>)}</div>
+          {(tab === 'tag' || tab === 'track') && play.auto && <div style="margin-bottom:12px"><AutoNote game={game} play={play} source={source} /></div>}
           {tab === 'tag' && <TagStep {...{ proj, play, source, select }} />}
           {tab === 'map' && <MapStep {...{ proj, game, play, source, mapping, pending, setPending, next: () => setTab('track') }} />}
           {tab === 'track' && <TrackStep key={play.id} {...{ proj, game, play, source, mapping, sel, setSel, mode, setMode }} />}
@@ -171,6 +176,12 @@ function Stage(o: { source: Source; play?: Play; tab: Tab; sel: string | null; s
     }
     return d;
   };
+  // On a play the app made, the yard lines are drawn into the moving picture, so you can see whether they lie on the ground.
+  const own = play?.view && (!map || play.cameraMoved) && tab === 'map' && t >= play.start - 0.4 && t <= play.end + 0.4 ? play.view : undefined, vm = own && viewMap(own);
+  const ruler = !vm ? [] : [...Array.from({ length: 13 }, (_, i) => (i - 6) * 5).map((d) => [{ x: own!.at.x + d, y: own!.at.y - 14 }, { x: own!.at.x + d, y: own!.at.y + 14 }, d === 0] as const), ...[-14, 14].map((d) => [{ x: own!.at.x - 30, y: own!.at.y + d }, { x: own!.at.x + 30, y: own!.at.y + d }, false] as const)].map(([a, b, main]) => {
+    let d = '', pen = false; for (let i = 0; i <= 40; i++) { const q = vm.toImage({ x: a.x + ((b.x - a.x) * i) / 40, y: a.y + ((b.y - a.y) * i) / 40 }, t); if (!q || q.x < -0.5 || q.x > 1.5 || q.y > 1.6) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${(q.x * 1000).toFixed(1)} ${(q.y * H).toFixed(1)}`; pen = true; }
+    return { d, main };
+  });
   const grid = useMemo(() => !map ? [] : [...[0, f.endzone, f.length / 2, f.length - f.endzone, f.length].map((x) => line({ x, y: 0 }, { x, y: f.width })), line({ x: 0, y: 0 }, { x: f.length, y: 0 }), line({ x: 0, y: f.width }, { x: f.length, y: f.width })], [mapping && JSON.stringify(mapping.points), f, H]);
   const drawing = tab === 'notes' && o.tool, pick = tab === 'map' || (tab === 'track' && o.mode === 'trace' && sel);
   const shown = play && t >= play.start - 0.3 && t <= play.end + 0.3 ? play : undefined;
@@ -182,6 +193,7 @@ function Stage(o: { source: Source; play?: Play; tab: Tab; sel: string | null; s
         onPointerUp={() => { if (drawing && o.draft && play) { const pts = o.draft, kind = o.tool!; if (pts.length > 1) editPlay(play.id, (p) => { p.drawings.push({ id: uid(), kind, pts, t: source.time }); }); o.setDraft(null); } }}
         onClick={(e) => { if (!drawing) o.clickAt(point(e as unknown as PointerEvent)); }}>
         {(tab === 'map' || (tab === 'track' && o.mode === 'trace')) && grid.map((d, i) => <path key={i} d={d} fill="none" stroke="#f2c500" stroke-width={1.6 * u} opacity={tab === 'map' ? 0.95 : 0.4} />)}
+        {ruler.map((l, i) => <path key={`r${i}`} d={l.d} fill="none" stroke={l.main ? '#ffffff' : '#f2c500'} stroke-width={(l.main ? 2.6 : 1.4) * u} opacity=".85" />)}
         {tab === 'map' && mapping?.points.map((p, i) => <g key={i}><circle cx={p.img.x * 1000} cy={p.img.y * H} r={7 * u} fill="none" stroke="#fff" stroke-width={2 * u} /><text x={p.img.x * 1000 + 10 * u} y={p.img.y * H - 7 * u} fill="#fff" stroke="#0b1411" stroke-width={3 * u} paint-order="stroke" font-size={15 * u} font-weight="600">{i + 1}</text></g>)}
         {tab === 'map' && o.pending && <circle cx={o.pending.x * 1000} cy={o.pending.y * H} r={8 * u} fill="#f2c500" stroke="#0b1411" stroke-width={2 * u} />}
         {tab !== 'map' && shown?.tracks.map((k) => {
@@ -244,7 +256,7 @@ function Pick({ proj, side, value, onChange, label }: { proj: Project; side: Sid
     if (!number) { e.currentTarget.value = value ?? ''; return; }
     const id = uid();
     edit((p) => { p.players.push({ id, side, number: /^\d+$/.test(number) ? number : '', name: /^\d+$/.test(number) ? (side === 'us' ? `Player ${number}` : `Opponent ${number}`) : number }); }); onChange(id);
-  }}><option value="">Not set</option>{proj.players.filter((p) => p.side === side).map((p) => <option key={p.id} value={p.id}>{p.number ? `#${p.number} ` : ''}{p.name}</option>)}<option value="+">Add someone new…</option></select></label>;
+  }}><option value="">Not set</option>{value && !who(proj, value) && <option value={value}>Found by the app, not named</option>}{proj.players.filter((p) => p.side === side).map((p) => <option key={p.id} value={p.id}>{p.number ? `#${p.number} ` : ''}{p.name}</option>)}<option value="+">Add someone new…</option></select></label>;
 }
 
 function TagStep({ proj, play, source, select }: { proj: Project; play: Play; source: Source; select: (p?: Play) => void }) {
@@ -253,7 +265,7 @@ function TagStep({ proj, play, source, select }: { proj: Project; play: Play; so
   const info = playInfo(proj, play);
   return (
     <div class="stack">
-      <div class="row between"><Seg label="Whose ball" value={play.offense} options={[['us', 'Our ball'], ['them', 'Their ball']]} onChange={(v) => set((p) => { p.offense = v; p.passerId = p.targetId = p.pullerId = undefined; p.missedPullIds = []; })} />
+      <div class="row between"><Seg label="Whose ball" value={play.offense} options={[['us', 'Our ball'], ['them', 'Their ball']]} onChange={(v) => set((p) => { if (p.offense === v) return; if (p.auto) flipPlay(p); else { p.offense = v; p.passerId = undefined; } p.targetId = p.pullerId = undefined; p.missedPullIds = []; })} />
         <Seg label="Direction of attack" value={String(play.dir)} options={[['-1', '← Going'], ['1', 'Going →']]} onChange={(v) => set((p) => { p.dir = Number(v) as 1 | -1; })} /></div>
       <div class="grid2"><label class="f">Down<select value={play.down ?? ''} onChange={(e) => { const v = num(e.currentTarget.value); set((p) => { p.down = v; }); }}><option value="">Not set</option>{[1, 2, 3, 4].map((d) => <option key={d} value={d}>{['1st', '2nd', '3rd', '4th'][d - 1]}</option>)}</select></label>
         <label class="f">Yards to go<input type="number" min="1" max="60" value={play.toGo ?? ''} onChange={(e) => { const v = num(e.currentTarget.value); set((p) => { p.toGo = v; }); }} /></label></div>
@@ -287,7 +299,8 @@ function MapStep({ proj, game, play, source, mapping, pending, setPending, next 
   const shared = proj.plays.filter((p) => p.mappingId && p.mappingId === mapping?.id).length, err = map?.checkError;
   return (
     <div class="stack">
-      <p>Match at least 4 spots so the app can turn the picture into yards. Do this once each time the camera moves.</p>
+      {play.view && !map && <div class="note"><b>The app worked out this field by itself</b>, from {play.view.method === 'lines' ? 'the painted lines' : 'how tall people look'}. The yellow lines are 5 yards apart and the white one is where the play started. They should lie flat on the ground and stay put as the camera moves. {play.view.method === 'lines' ? 'They should also run along the painted lines.' : ''}</div>}
+      <p>{play.view ? 'If it is clearly wrong and the camera stood still, you can match' : 'Match'} at least 4 spots so the app can turn the picture into yards. Do this once each time the camera moves.</p>
       {game.mappings.length > 0 && <div class="row"><select class="in" style="width:auto;flex:1" aria-label="Camera spot" value={play.mappingId ?? ''} onChange={(e) => { const v = e.currentTarget.value || undefined; editPlay(play.id, (p) => { p.mappingId = v; delete p.cameraMoved; }); }}><option value="">Not mapped</option>{game.mappings.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.points.length} points)</option>)}</select><button class="btn" onClick={() => { newSpot(); setPending(null); }}>Camera moved: start again</button></div>}
       <div class={`note ${pending ? 'warn' : ''}`}>{!pending ? <><b>1.</b> Click a cone, corner or line crossing in the video. Use "Picture 1×" to zoom in.</> : <><b>2.</b> Now click the same spot on this field.</>}</div>
       <svg viewBox={`-3 -3.5 ${f.length + 6} ${f.width + 9.5}`} style="width:100%;display:block;background:#2f6b48;border-radius:6px" role="group" aria-label="Field diagram">
@@ -320,7 +333,7 @@ function shirtsOf(proj: Project, game: Game): Shirts {
 
 function TrackStep({ proj, game, play, source, mapping, sel, setSel, mode, setMode }: { proj: Project; game: Game; play: Play; source: Source; mapping?: Mapping; sel: string | null; setSel: (s: string | null) => void; mode: 'pick' | 'trace'; setMode: (m: 'pick' | 'trace') => void }) {
   const [prog, setProg] = useState<Progress | null>(null), [msg, setMsg] = useState<{ bad?: boolean; text: string } | null>(null), [joining, setJoining] = useState(false), stop = useRef<AbortController | null>(null);
-  const map = fieldMap(mapping), track = play.tracks.find((t) => t.id === sel), t = useTime(source);
+  const map = fieldMap(mapping), track = play.tracks.find((t) => t.id === sel), t = useTime(source), busy = !!useJob(game.id)?.run;
   useEffect(() => () => stop.current?.abort(), []);
   useEffect(() => {
     if (source.demo || play.cameraMoved !== undefined || !mapping?.ref) return;
@@ -347,16 +360,16 @@ function TrackStep({ proj, game, play, source, mapping, sel, setSel, mode, setMo
   const list = [...play.tracks].sort((a, b) => Number(!!b.playerId) - Number(!!a.playerId) || (a.side ?? 'z').localeCompare(b.side ?? 'z')), eng = getEngine();
   return (
     <div class="stack">
-      {!map && <div class="note warn">Map the field first if you want speeds and distances. Without it you can still follow players on the video.</div>}
-      {play.cameraMoved && <div class="note err"><b>The camera moved during this play, or since you mapped the field.</b> Yard measurements are hidden because they would be wrong. If it moved before the play, map the field again. <button class="link" onClick={() => editPlay(play.id, (p) => { p.cameraMoved = false; })}>The camera was still, measure anyway</button></div>}
+      {!map && !play.view && <div class="note warn">Map the field first if you want speeds and distances. Without it you can still follow players on the video.</div>}
+      {play.cameraMoved && !play.view && <div class="note err"><b>The camera moved during this play, or since you mapped the field.</b> Yard measurements are hidden because they would be wrong. If it moved before the play, map the field again. <button class="link" onClick={() => editPlay(play.id, (p) => { p.cameraMoved = false; })}>The camera was still, measure anyway</button></div>}
       {prog ? <div class="stack" style="gap:6px" role="status"><b>{prog.stage === 'model' ? 'Getting the AI ready (first time only)' : `Looking for players: ${prog.done} of ${prog.total}`}</b><progress max={prog.total || 1} value={prog.total ? prog.done : undefined} /><div class="row between small muted"><span>{prog.stage === 'model' ? `${(prog.done / 1e6).toFixed(0)}${prog.total ? ` of ${(prog.total / 1e6).toFixed(0)}` : ''} MB` : prog.left !== undefined ? `About ${Math.ceil(prog.left)} seconds left` : ''}</span><button class="link" onClick={() => stop.current?.abort()}>Stop</button></div></div>
-        : <div class="row"><button class="btn go" onClick={run}>Find players with AI</button><button class="btn" onClick={add}>Trace a player</button></div>}
+        : <div class="row">{map && !play.cameraMoved ? <button class="btn go" disabled={busy} onClick={run}>Find players with AI</button> : canAuto(source) ? !play.auto && <button class="btn go" disabled={busy} onClick={() => startAuto(game, source, play)}>Do it all for me</button> : <button class="btn go" disabled={busy} onClick={run}>Find players with AI</button>}<button class="btn" onClick={add}>Trace a player</button></div>}
       {msg && <div class={`note ${msg.bad ? 'err' : ''}`} role="status">{msg.text}</div>}
       {eng && !prog && <p class="small muted">AI is using your {eng.engine === 'gpu' ? 'graphics processor' : `processor (${eng.threads} ${eng.threads === 1 ? 'core' : 'cores'})`}.</p>}
       {track && <div class="note stack" style="gap:10px">
         {mode === 'trace' ? <><b>Click this player's feet in the video.</b><span>The video jumps ahead half a second after each click. {track.points.length} points so far.</span></> : <b>{who(proj, track.playerId)?.name ?? 'Unnamed player'}</b>}
         <div class="grid2"><label class="f">Team<select value={track.side ?? ''} onChange={(e) => { const v = (e.currentTarget.value || undefined) as Side | undefined; patch((k) => { k.side = v; k.playerId = undefined; }); }}><option value="">Not set</option><option value="us">{proj.teamName}</option><option value="them">{game.opponent || 'Opponent'}</option></select></label>
-          {track.side ? <Pick proj={proj} side={track.side} label="Player" value={track.playerId} onChange={(v) => patch((k, p) => { p.tracks.forEach((q) => { if (q !== k && q.playerId === v) q.playerId = undefined; }); k.playerId = v; })} /> : <span />}</div>
+          {track.side ? <Pick proj={proj} side={track.side} label="Player" value={track.playerId} onChange={(v) => patch((k, p) => { p.tracks.forEach((q) => { if (q !== k && q.playerId === v) q.playerId = undefined; }); if (v && p.passerId === (k.playerId ?? k.id)) p.passerId = v; k.playerId = v; })} /> : <span />}</div>
         <div class="row">{mode === 'pick' ? <button class="btn sm" onClick={() => setMode('trace')}>Correct by clicking</button> : <button class="btn sm on" onClick={() => setMode('pick')}>Done clicking</button>}
           <button class={`btn sm ${joining ? 'on' : ''}`} onClick={() => setJoining(!joining)}>Join with…</button>
           <button class="btn sm" disabled={!track.points.some((q) => q.t < t) || !track.points.some((q) => q.t > t)} onClick={() => patch((k, p) => { p.tracks.push({ id: uid(), side: k.side, color: k.color, points: k.points.filter((q) => q.t > t) }); k.points = k.points.filter((q) => q.t <= t); })}>Split here</button>

@@ -8,7 +8,7 @@
 
 **Our own tracker, based on ByteTrack.** ByteTrack matches boxes by overlap. The app samples 8 to 12 pictures a second to keep the wait short, so a sprinter's boxes often do not overlap at all. Matching uses distance in body heights, size and shirt colour instead. The two-stage idea (confident detections first, weak ones second) is kept.
 
-**A still camera is required for yards.** Following a moving camera reliably needs visible lines on every picture, which small fields rarely have. The app detects movement and hides yard figures instead of showing wrong ones.
+**A turning camera is followed, not refused.** At first any camera movement hid the yards. Now the app measures how the camera turned and zoomed from the background, picture by picture. See "Doing it all by itself" below. Matching the field by hand still needs a still camera.
 
 **The ball is not detected.** It is a few pixels wide and blurred. Marking the throw and catch takes two key presses and is right.
 
@@ -41,3 +41,23 @@
 **Running lines are drawn smooth, and only drawn.** The line runs straight through the middle of the wiggles and turns only where the player really turned (trend filtering). On known shapes with added shake it is closer to the true run than the tracked line is, and no drawn point is more than 0.3 yards from the path. Speeds, distances and players' positions never use it. A "bend as little as possible" version looked just as smooth but cut corners, so it was dropped.
 
 **Side by side, the video leads.** While playing, the replay shows the video's own time instead of running its own clock, so a stutter cannot pull them apart. The gap is at most one drawn picture and does not grow. When paused, both go to exactly the same moment. Plays are stored as times in the video, so the app warns when a file of a different length is opened.
+
+## Doing it all by itself
+
+The steps are ordinary geometry and image measuring, written for this app, so nothing extra is downloaded. Each one can be tested on made-up footage with known answers (`tests/auto.test.ts`).
+
+**Finding plays.** Twice a second the app counts how many people are running, compared with the background and with their own size, so a turning camera does not count. Each chest is matched as a whole patch: following a few spots on a shirt lost them in a sprint, exactly when it mattered. A snap is a moment when far more people run just after than just before. The detailed pass checks this again: on the test game, people moved 3 to 11 times faster after a real snap than before it, and at most 2.2 times faster in the stretches that were not plays. The middle player must also end up at least 3 yards away: in real plays it was 5 to 10 yards, in a chatting group whose tracks kept swapping it was 2. These limits come from one game.
+
+**Following the camera.** Small background details are followed between pictures (Lucas-Kanade). A camera in one spot can only turn and zoom, which is a much stricter fit than a free warp, so players running past do not disturb it. Pictures are also compared with older ones so errors do not add up. When a fast swing makes the details impossible to follow, tiny copies of the two pictures show roughly how far it went, and the details are followed from there. One lost picture would otherwise cut a play in half.
+
+**Finding the ground.** Two ways, used together. Someone twice as far away looks half as tall, so everyone's height in the picture gives the camera's height and tilt, in yards. Painted lines, when there are any, then fix the direction and the 5-yard spacing much more exactly. Bare grass gives only scraps of lines, so at least one long straight strip per picture is needed before paint is believed.
+
+**Following players on the ground, not in the picture.** Positions are kept in yards, so a swinging camera no longer throws the tracks off. A line that leaps faster than anyone runs is cut, because two people crossed and it hopped to the wrong one.
+
+**Reading the play.** The snap is when people start running. The defence stands beyond the ball, so the teams can be split by where they line up even when the shirts look alike. The quarterback is whoever stands deepest behind the middle. People who stand still out wide, and people whose clothes have a hue nobody else has, are taken as coaches and referees.
+
+**It says what it does not know.** Every automatic play lists its doubts. The yard line cannot be known without a marked flag field, so plays are placed at midfield. Throw, catch and result are left to the coach.
+
+**A second copy of the video is opened for the work**, so the one on screen stays free to use.
+
+**Not possible from one camera:** if the camera hardly turns, is zoomed in a lot, and no lines can be read, the zoom cannot be separated from the distance. The app then assumes a normal phone lens. On heavily zoomed television pictures this makes distances too short, by about a fifth on one clip and nearly half on another.

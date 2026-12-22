@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { invalidate, playInfo } from '../src/core/analyze';
+import { emptyProject, type Game, type Play } from '../src/core/types';
+import { poseAt, viewMap } from '../src/core/view';
+import { Shot, type Made } from '../src/auto/make';
+import { cutJumps } from '../src/auto/people';
+import { pyramid } from '../src/auto/flow';
+import { findPlays, stir } from '../src/auto/plays';
+import { onePerPerson, pad, toPlay } from '../src/auto/run';
+import { at, smooth } from '../src/core/motion';
+import { ASPECT, boxes, draw, END, ground, people, rng, SNAP, type World } from './world';
+
+const field = { length: 70, width: 25, endzone: 10 }, HZ = 10, LAST = 7.6;
+/** Runs made-up pictures through exactly what the app runs, and pairs each player it followed with the real one. */
+function film(w: World, way: 1 | -1, seed = 3) {
+  const who = people(way), r = rng(seed), shot = new Shot(ASPECT);
+  for (let i = 0; i <= LAST * HZ; i++) { const t = i / HZ; shot.add(t, draw(w, t, 270), boxes(w, who, t, r), i % 3 ? undefined : draw(w, t, 540)); }
+  const out = shot.finish({ size: 5, field }); if (!('made' in out)) throw new Error(out.why);
+  const m = out.made, map = viewMap(m.view), found = m.tracks.map((k) => {
+    const path = smooth(k.points.flatMap((p) => { const q = map.toField(p, p.t); return q ? [{ t: p.t, ...q }] : []; }));
+    // The true person is whoever was closest in the picture most of the time.
+    const votes = who.map((q) => { const d = k.points.map((p) => { const b = boxes(w, [q], p.t, () => 0.5)[0]; return b ? Math.hypot((b.x + b.w / 2 - p.x) * ASPECT, b.y + b.h - p.y) : 1; }).sort((x, y) => x - y); return d[d.length >> 1]; }), n = votes.indexOf(Math.min(...votes));
+    return { ...k, path, n, real: who[n] };
+  });
+  return { m, who, found };
+}
+/** Distances between everyone at several moments, measured against the truth. This needs no agreement about where the field starts. */
+function spacing(w: World, f: ReturnType<typeof film>) {
+  const off: number[] = [], ratio: number[] = [];
+  for (const t of [SNAP, 3.5, 4.5, 5.5]) for (const a of f.found) for (const b of f.found) { if (a.n >= b.n) continue; const p = at(a.path, t), q = at(b.path, t); if (!p || !q) continue; const A = ground(w, a.real.at(t)), B = ground(w, b.real.at(t)), real = Math.hypot(A.x - B.x, A.y - B.y); if (real < 4) continue; const got = Math.hypot(p.x - q.x, p.y - q.y); off.push(Math.abs(got - real)); ratio.push(got / real); }
+  const mid = (l: number[]) => [...l].sort((x, y) => x - y)[l.length >> 1]; return { off: mid(off), ratio: mid(ratio), n: off.length };
+}
+const turning: World['look'] = (t) => ({ yaw: -0.12 + 0.05 * Math.max(0, t - 2), zoom: 1 + 0.02 * Math.max(0, t - 3) });
+
+describe('from pictures to players on a field, with a camera that turns', () => {
+  it('reads painted lines to within a few percent', () => {
+    const w: World = { height: 5, lens: 1.2, lines: true, angle: 0.12, pitch: -0.17, look: turning }, f = film(w, 1), s = spacing(w, f);
+    console.log('lines', f.m.view.method, f.m.view.height, s, f.m.snap, f.m.doubts);
+    expect(f.m.view.method).toBe('lines'); expect(Math.abs(f.m.view.height / 5 - 1)).toBeLessThan(0.06); expect(Math.abs(s.ratio - 1)).toBeLessThan(0.05); expect(s.off).toBeLessThan(0.6);
+    check(f, 1); expect(f.m.doubts).not.toContain('yards');
+  }, 60000);
+  it('manages without any lines, from how tall people look, and says so', () => {
+    const w: World = { height: 3, lens: 1.25, lines: false, angle: -0.08, pitch: -0.09, look: turning }, f = film(w, -1, 8), s = spacing(w, f);
+    console.log('people', f.m.view.method, f.m.view.height, s, f.m.snap, f.m.doubts);
+    expect(f.m.view.method).toBe('people'); expect(Math.abs(s.ratio - 1)).toBeLessThan(0.2); check(f, -1); expect(f.m.doubts).toContain('yards');
+  }, 60000);
+});
+function check(f: ReturnType<typeof film>, way: 1 | -1) {
+  expect(f.m.dir).toBe(way); expect(Math.abs(f.m.snap - SNAP)).toBeLessThan(0.45); expect(f.m.end).toBeGreaterThan(END - 1.6);
+  const players = f.found.filter((k) => ['qb', 'off', 'def'].includes(k.real.role)); expect(new Set(players.map((k) => k.n)).size).toBeGreaterThanOrEqual(9); expect(f.found.length - players.length).toBeLessThanOrEqual(1);
+  for (const k of players) expect(k.offence, `${k.real.role} ${k.n}`).toBe(k.real.role !== 'def');
+  expect(f.found.filter((k) => k.passer).map((k) => k.real.role)).toEqual(['qb']);
+  // Nobody appears to run faster than they did.
+  for (const k of players) expect(Math.max(...k.path.map((p) => p.speed))).toBeLessThan(9);
+}
+
+const made = (over: Partial<Made> = {}): Made => ({
+  start: 1, end: 6, snap: 2, dir: 1, doubts: [], colors: { offence: [200, 40, 40], defence: [40, 40, 200] },
+  view: { method: 'lines', aspect: ASPECT, height: 5, from: { x: 0, y: 20 }, at: { x: 35, y: 12.5 }, along: { x: 1, y: 0 }, poses: [{ t: 0, r: [1, 0, 0, 0, 0.98, -0.198997, 0, 0.198997, 0.98].map((v, i) => (i === 5 ? -v * -1 : v)), f: 1.2 }, { t: 10, r: [1, 0, 0, 0, 0.98, -0.198997, 0, 0.198997, 0.98], f: 1.4 }] },
+  tracks: [0, 1, 2, 3].map((i) => ({ offence: i < 2, passer: i === 0, points: Array.from({ length: 30 }, (_, k) => ({ t: 1 + k / 6, x: 0.3 + i * 0.1 + k * 0.004, y: 0.6 + i * 0.05, by: 'ai' as const })) })), ...over,
+});
+describe('plays the app makes by itself', () => {
+  it('turns field positions into the picture and back at any moment, also between looks', () => {
+    const v = made().view, m = viewMap(v);
+    for (const t of [0, 3.3, 7.1, 10]) for (const p of [{ x: 30, y: 8 }, { x: 41, y: 20 }]) { const i = m.toImage(p, t)!, b = m.toField(i, t)!; expect(Math.hypot(b.x - p.x, b.y - p.y)).toBeLessThan(1e-6); }
+    const r = poseAt(v, 5).r; for (const [a, b, want] of [[0, 0, 1], [1, 1, 1], [2, 2, 1], [0, 1, 0], [1, 2, 0]]) expect(r[a] * r[b] + r[a + 3] * r[b + 3] + r[a + 6] * r[b + 6]).toBeCloseTo(want, 9);
+  });
+  it('counts as measured, so it can be replayed, even though the camera moved', () => {
+    const p = emptyProject(), g: Game = { id: 'g', name: '', date: '', opponent: '', mappings: [] }; p.games.push(g); const play = toPlay(made(), g); play.cameraMoved = true; p.plays.push(play); invalidate();
+    const i = playInfo(p, play); expect(i.mapped).toBe(true); expect(i.players.length).toBe(4); expect(i.los).toBe(35); expect(play.tracks.find((t) => t.id === play.passerId)).toBe(play.tracks[0]);
+  });
+  it('knows a team by its shirts in later plays, whoever has the ball', () => {
+    const g: Game = { id: 'g', name: '', date: '', opponent: '', mappings: [], shirts: { us: [200, 40, 40], them: [40, 40, 200] } }, sides = (p: Play) => p.tracks.map((t) => t.side).join();
+    expect(sides(toPlay(made(), g))).toBe('us,us,them,them'); const swapped = toPlay(made({ colors: { offence: [50, 45, 190], defence: [190, 50, 40] } }), g); expect(swapped.offense).toBe('them'); expect(sides(swapped)).toBe('them,them,us,us');
+  });
+  it('finds stretches where many people start running at once', () => {
+    const busy = (t: number) => (t > 12 && t < 17) || (t > 40 && t < 46) ? 6 : 0.2, beats = Array.from({ length: 140 }, (_, i) => ({ t: i / 2, run: busy(i / 2), people: 12, cut: false })), l = findPlays(beats);
+    expect(l.length).toBe(2); expect(Math.abs(l[0].start - 12)).toBeLessThan(1.1); expect(Math.abs(l[1].end - 46)).toBeLessThan(1.6);
+    expect(findPlays(beats.map((b) => ({ ...b, run: 0.3 })))).toEqual([]);
+    const p = pad(l, 70); expect(p[0].start).toBeLessThan(l[0].start - 2); expect(pad([{ start: 1, end: 5 }, { start: 5.5, end: 9 }], 9.5)).toEqual([{ start: 0, end: 5.5 }, { start: 2.5, end: 9.5 }]); // the lead-in may overlap, or the snap cannot be recognised
+  });
+  it('finds a play right at the start, and one among people milling about', () => {
+    const run = (t: number) => (t > 6 && t < 11 ? 5 : t > 26 && t < 30 ? 5 : t < 6 ? 0.8 : t > 18 && t < 24 ? 1.6 : 0.9), l = pad(findPlays(Array.from({ length: 90 }, (_, i) => ({ t: i / 2, run: run(i / 2), people: 20, cut: false }))), 45);
+    for (const snap of [6.5, 26.5]) expect(l.some((p) => p.start <= snap - 2 && p.end >= snap + 4), JSON.stringify(l)).toBe(true);
+  });
+  it('counts people in a full sprint, and not those standing still', () => {
+    // Patchy shirts on patchy grass; each sprinter covers almost half their own height between the two pictures.
+    const r = rng(3), w = 960, h = 540, tex = Array.from({ length: 9000 }, () => r()), men = Array.from({ length: 8 }, (_, i) => ({ x: 90 + i * 105, y: 200 + (i % 3) * 70, go: i < 5 ? 26 * (i % 2 ? 1 : -1) : 0, k: i * 700 }));
+    const shot = (moved: number) => { const d = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[y * w + x] = 90 + 50 * tex[(((y / 6) | 0) * 163 + ((x / 6) | 0)) % 9000]; for (const m of men) for (let y = 0; y < 60; y++) for (let x = 0; x < 24; x++) d[(m.y + y) * w + m.x + x + moved * m.go] = 40 + 200 * tex[(m.k + ((y / 5) | 0) * 5 + ((x / 5) | 0)) % 9000]; return pyramid({ w, h, d }, 5); };
+    const b = stir(shot(0), shot(1), 0.12, men.map((m) => ({ x: m.x / w, y: m.y / h, w: 24 / w, h: 60 / h })));
+    expect(b.run).toBeGreaterThan(4.5); expect(b.run).toBeLessThan(5.5);
+  });
+  it('cuts a line that hops to another player, and keeps a fast run whole', () => {
+    const mk = (l: [number, number, number][]) => ({ id: 1, pts: l.map(([t, x, y]) => ({ t, img: { x: 0, y: 0 }, g: { x, y }, h: 0.1, score: 1 })) }), run = Array.from({ length: 20 }, (_, i): [number, number, number] => [i / 10, i * 0.75, 30]);
+    expect(cutJumps(mk(run)).length).toBe(1); expect(cutJumps(mk(run.map(([t, x, y]) => [t, x, t > 1 ? y + 6 : y]))).length).toBe(2);
+  });
+  it('keeps one box when both halves of the picture show the same person', () => {
+    const b = { x: 0.48, y: 0.5, w: 0.03, h: 0.1, score: 0.8 }; expect(onePerPerson([b, { ...b, x: 0.482, score: 0.6 }, { ...b, x: 0.55 }]).length).toBe(2);
+  });
+});

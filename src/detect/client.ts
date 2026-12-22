@@ -31,7 +31,7 @@ function ask(w: Worker, msg: WorkerRequest, transfer: Transferable[], signal: Ab
   });
 }
 
-async function ready(signal: AbortSignal, onProgress: (p: Progress) => void) {
+export async function ready(signal: AbortSignal, onProgress: (p: Progress) => void) {
   if (worker && engine) return worker;
   worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   const r = await ask(worker, { type: 'load', modelUrls: MODEL_URLS }, [], signal, (p) => onProgress({ stage: 'model', done: p.loaded, total: p.total }));
@@ -80,7 +80,7 @@ export function fieldCrop(map: FieldMap | null, f: Field): { x: number; y: numbe
   return x1 - x0 < 0.3 || y1 - y0 < 0.15 ? all : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-function shirt(px: Uint8ClampedArray, b: Box): [number, number, number] {
+export function shirt(px: Uint8ClampedArray, b: Box): [number, number, number] {
   const s = [0, 0, 0]; let n = 0;
   for (let fy = 0.2; fy <= 0.42; fy += 0.04) for (let fx = 0.32; fx <= 0.68; fx += 0.06) {
     const x = Math.round((b.x + b.w * fx) * 512), y = Math.round((b.y + b.h * fy) * 512), i = (y * 512 + x) * 4;
@@ -88,6 +88,14 @@ function shirt(px: Uint8ClampedArray, b: Box): [number, number, number] {
     s[0] += px[i]; s[1] += px[i + 1]; s[2] += px[i + 2]; n++;
   }
   return n ? [s[0] / n, s[1] / n, s[2] / n] : [128, 128, 128];
+}
+
+/** People in one part of the picture, in fractions of the whole picture. */
+export async function peopleIn(s: Source, crop: { x: number; y: number; w: number; h: number }, ctx: OffscreenCanvasRenderingContext2D, signal: AbortSignal): Promise<Det[]> {
+  const w = await ready(signal, () => undefined), [vw, vh] = s.size();
+  ctx.drawImage(s.frame(), crop.x * vw, crop.y * vh, crop.w * vw, crop.h * vh, 0, 0, 512, 512);
+  const img = ctx.getImageData(0, 0, 512, 512), copy = img.data.slice().buffer, r = await ask(w, { type: 'detect', id: 0, pixels: copy, threshold: 0.2 }, [copy], signal);
+  return r.type === 'boxes' ? r.boxes.map((b) => ({ x: crop.x + b.x * crop.w, y: crop.y + b.y * crop.h, w: b.w * crop.w, h: b.h * crop.h, score: b.score, color: shirt(img.data, b) })) : [];
 }
 
 export type Shirts = { us?: [number, number, number]; them?: [number, number, number] };

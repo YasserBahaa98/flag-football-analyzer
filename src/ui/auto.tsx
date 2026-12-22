@@ -1,0 +1,99 @@
+// The automatic pass over a game video. It keeps going while you look at other pages.
+import { useEffect, useState } from 'preact/hooks';
+import { AutoRun, toPlay, type Skipped, type Step } from '../auto/run';
+import type { Made } from '../auto/make';
+import { viewMap } from '../core/view';
+import type { Doubt, Game, Play, Project, Side } from '../core/types';
+import { clock } from './bits';
+import { edit, editPlay, getProject, href } from './store';
+import { DemoSource, VideoSource, type Source } from './source';
+
+type Job = { run?: AutoRun; step?: Step; done?: { made: number; skipped: Skipped[]; stopped?: boolean }; error?: string; playId?: string };
+const jobs = new Map<string, Job>(), subs = new Set<() => void>();
+const set = (id: string, j: Job) => { jobs.set(id, j); subs.forEach((s) => s()); };
+export function useJob(gameId: string): Job | undefined {
+  const [, tick] = useState(0); useEffect(() => { const l = () => tick((n) => n + 1); subs.add(l); return () => { subs.delete(l); }; }, []); return jobs.get(gameId);
+}
+export const canAuto = (s: Source | null): s is VideoSource => s instanceof VideoSource && !(s instanceof DemoSource);
+export const sizeOf = (p: Project) => p.size ?? 5;
+
+/** A small picture of one player, so "which team is yours" can be answered at a glance. */
+async function faces(s: VideoSource, m: Made): Promise<Partial<Record<Side, string>> | undefined> {
+  const map = viewMap(m.view), c = document.createElement('canvas'), out: Partial<Record<Side, string>> = {}; await s.seek(m.snap); const [vw, vh] = s.size(); c.width = 120; c.height = 160;
+  for (const off of [true, false]) {
+    // The biggest player who stands clear of the others.
+    const spots = m.tracks.map((k) => ({ k, p: k.points.reduce((a, b) => (Math.abs(b.t - m.snap) < Math.abs(a.t - m.snap) ? b : a)) })).filter((q) => Math.abs(q.p.t - m.snap) < 0.3).map((q) => { const f = map.toField(q.p, q.p.t), up = f && map.toImage({ x: f.x, y: f.y }, q.p.t, 1.88); return { ...q, tall: up ? q.p.y - up.y : 0 }; });
+    const own = spots.filter((q) => q.k.offence === off && q.tall > 0.02 && q.p.y < 0.98).map((q) => ({ ...q, room: Math.min(1.2, ...spots.filter((o) => o !== q).map((o) => Math.hypot((o.p.x - q.p.x) * s.aspect, o.p.y - q.p.y) / q.tall)) })).sort((a, b) => b.room * b.tall ** 0.3 - a.room * a.tall ** 0.3)[0]; if (!own) return undefined;
+    const h = own.tall * 1.2 * vh, w = h * 0.75; c.getContext('2d')!.drawImage(s.frame(), own.p.x * vw - w / 2, (own.p.y - own.tall * 1.12) * vh, w, h, 0, 0, 120, 160); out[off ? 'us' : 'them'] = c.toDataURL('image/jpeg', 0.75);
+  }
+  return out;
+}
+
+/** Changes which team is which on a play the app made. Players already named by hand stay as they are. */
+export function flipPlay(p: Play) { const o = (s: Side): Side => (s === 'us' ? 'them' : 'us'); p.offense = o(p.offense); p.tracks.forEach((k) => { if (k.side && !k.playerId) k.side = o(k.side); }); if (!p.tracks.some((k) => k.id === p.passerId)) p.passerId = undefined; }
+const swapGame = (id: string) => edit((p) => { const g = p.games.find((q) => q.id === id)!; const { us, them } = g.shirts ?? {}; g.shirts = { us: them, them: us }; g.faces = { us: g.faces?.them, them: g.faces?.us }; p.plays.filter((q) => q.gameId === id && q.auto && !q.tracks.some((k) => k.playerId)).forEach(flipPlay); });
+
+/** Starts on a second copy of the video, so the one on screen stays yours. With a play, only that play is done again. */
+export async function startAuto(game: Game, source: VideoSource, play?: Play) {
+  if (jobs.get(game.id)?.run) return; let copy: VideoSource;
+  try { copy = await VideoSource.open(source.file); } catch { return set(game.id, { error: 'The video could not be opened a second time.' }); }
+  const proj = getProject(), found: { n: number } = { n: 0 };
+  const run = new AutoRun({
+    source: copy, field: proj.field, size: sizeOf(proj), onStep: (step) => { const j = jobs.get(game.id); if (j?.run === run) set(game.id, { ...j, step }); },
+    onPlay: async (m) => {
+      const now = getProject(), g = now.games.find((q) => q.id === game.id); if (!g) return;
+      const pics = m.colors && !g.faces ? await faces(copy, m).catch(() => undefined) : undefined, made = toPlay(m, g);
+      edit((p) => { const q = p.games.find((x) => x.id === game.id)!; if (m.colors && !q.shirts) { q.shirts = { us: m.colors.offence, them: m.colors.defence }; if (pics) q.faces = pics; } });
+      if (play) editPlay(play.id, (p) => {
+        const mine = p.tracks.filter((k) => k.playerId || k.points.some((q) => q.by === 'hand')); p.tracks = [...mine, ...made.tracks]; p.view = made.view; p.auto = made.auto; p.offense = made.offense; p.dir = made.dir; p.losX = made.losX; p.passerId = p.passerId && mine.some((k) => k.playerId === p.passerId) ? p.passerId : made.passerId; p.moments.snap ??= made.moments.snap;
+      });
+      // Plays you cut yourself are left alone.
+      else edit((p) => { if (!p.plays.some((q) => q.gameId === game.id && Math.min(q.end, made.end) - Math.max(q.start, made.start) > 0.5 * Math.min(q.end - q.start, made.end - made.start))) { p.plays.push(made); found.n++; } });
+    },
+  });
+  set(game.id, { run, playId: play?.id });
+  try {
+    const r = await run.run(play && { start: play.start, end: play.end });
+    if (!play) edit((p) => { const g = p.games.find((q) => q.id === game.id); if (g) g.searched = true; });
+    set(game.id, { done: { made: play ? r.made : found.n, skipped: r.skipped }, playId: play?.id });
+  } catch (e) { set(game.id, (e as Error).name === 'AbortError' ? { done: { made: found.n, skipped: [], stopped: true }, playId: play?.id } : { error: (e as Error).message, playId: play?.id }); }
+  copy.dispose();
+}
+
+const WHY: Record<Skipped['why'], string> = {
+  short: 'The video cuts away, or the camera moved too fast to follow.', ground: 'The ground could not be worked out from the picture.',
+  people: 'Too few players were in the picture.', calm: 'People were moving about, but it did not look like a snap.',
+};
+const left = (s?: number) => (s === undefined ? '' : s < 90 ? `About ${Math.max(5, Math.ceil(s / 5) * 5)} seconds left` : `About ${Math.ceil(s / 60)} minutes left`);
+export function AutoBar({ proj, game, source }: { proj: Project; game: Game; source: Source }) {
+  const job = useJob(game.id), plays = proj.plays.filter((p) => p.gameId === game.id && p.auto).sort((a, b) => a.start - b.start), s = job?.step, first = plays[0];
+  if (!canAuto(source)) return null;
+  const ask = plays.length > 0 && game.shirts && !game.teamKnown;
+  return (
+    <>
+      {job?.run ? <div class="panel stack auto" role="status">
+        <div class="row between"><b>{!s || s.stage === 'model' ? 'Getting the AI ready (a download the first time only)' : s.stage === 'search' ? `Looking for plays: ${clock(s.done)} of ${clock(s.total)}` : job.playId ? 'Following the players on this play' : `Building replay ${s.play} of ${s.plays}`}</b><button class="btn sm" onClick={() => job.run!.cancel()}>Stop</button></div>
+        <progress max={s?.total || 1} value={s?.total ? s.done : undefined} /><div class="row between small muted"><span>{s?.stage === 'model' && s.total ? `${(s.done / 1e6).toFixed(0)} of ${(s.total / 1e6).toFixed(0)} MB` : left(s?.left)}</span><span>Keep this page open. You can use the rest of the app meanwhile.</span></div></div>
+        : job?.error ? <div class="note err" role="alert"><b>The automatic part stopped.</b> {job.error}. The first use needs an internet connection to fetch the AI. <button class="link" onClick={() => startAuto(game, source)}>Try again</button> You can also cut plays and follow players by hand.</div>
+          : job?.done && job.playId ? (job.done.made ? null : <div class="note warn" role="status">This play could not be built. {job.done.skipped[0] ? WHY[job.done.skipped[0].why] : ''}</div>)
+          : job?.done ? <div class="note" role="status">{job.done.made ? <><b>{job.done.made} {job.done.made === 1 ? 'replay is' : 'replays are'} ready.</b> {first && <a href={href('replay', { play: first.id })}>Watch the first one</a>}</> : job.done.stopped ? 'Stopped. Nothing was changed.' : <><b>No plays could be built from this video.</b> It works best filmed from the side with all the players in the picture. You can cut plays by hand below.</>}
+            {job.done.skipped.length > 0 && <details style="margin-top:6px"><summary>{job.done.skipped.length} other {job.done.skipped.length === 1 ? 'stretch was' : 'stretches were'} looked at and left out</summary><p class="small muted">If one of these is a real play, mark its start and end yourself, then press "Do it all for me" under Players.</p>{job.done.skipped.map((p) => <div key={p.start}><button class="link num" onClick={() => { source.pause(); void source.seek(p.start); }}>{clock(p.start)}</button> {WHY[p.why]}</div>)}</details>}</div>
+            : !game.searched && !plays.length ? <div class="note row between"><span>The app can find the plays and build the 3D replays by itself.</span><button class="btn go" onClick={() => startAuto(game, source)}>Find plays for me</button></div> : null}
+      {ask && <div class="panel stack"><b>Which team is {proj.teamName}?</b><div class="row">{(['us', 'them'] as Side[]).map((k) => <button key={k} class="btn team-pick" onClick={() => { if (k === 'them') swapGame(game.id); edit((p) => { p.games.find((g) => g.id === game.id)!.teamKnown = true; }); }} aria-label={k === 'us' ? 'First team' : 'Second team'}>{game.faces?.[k] && <img src={game.faces[k]} alt="" width="60" height="80" />}<i style={{ background: `rgb(${game.shirts![k]?.map(Math.round).join(',')})` }} />These shirts</button>)}</div></div>}
+    </>
+  );
+}
+
+const DOUBT: Record<Doubt, string> = {
+  snap: 'The exact moment of the snap. If it is off, step to the right frame and press Snap.',
+  teams: 'Who is on which team. The shirts looked alike, so players were split by where they lined up.',
+  way: 'Which way the offence was going. Change it with the arrows below if it is wrong.',
+  yards: 'Distances. No yard lines could be read, so they come from how tall people look and can be well off.',
+  people: 'Missing players. Fewer were followed than play on two full teams.',
+};
+export function AutoNote({ game, play, source }: { game: Game; play: Play; source: Source }) {
+  const job = useJob(game.id); if (!play.auto) return null; const d = play.auto.doubts;
+  return <div class={`note ${d.length ? 'warn' : ''} stack`} style="gap:6px"><b>{d.length ? 'Made by the app. Worth checking:' : 'Made by the app.'}</b>{d.length > 0 && <ul style="margin:0;padding-left:18px">{d.map((k) => <li key={k}>{DOUBT[k]}</li>)}</ul>}
+    <span class="small muted">The yard line is not known, so every play is placed at midfield.</span>
+    <div class="row"><a class="btn sm go" href={href('replay', { play: play.id })}>Watch the replay</a>{d.length > 0 && <button class="btn sm" onClick={() => editPlay(play.id, (p) => { p.auto!.doubts = []; })}>Looks right</button>}{canAuto(source) && !job?.run && <button class="btn sm" onClick={() => { if (confirm('Follow the players on this play again? Players you have named are kept.')) void startAuto(game, source, play); }}>Do this play again</button>}</div></div>;
+}

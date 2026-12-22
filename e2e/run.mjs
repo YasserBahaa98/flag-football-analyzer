@@ -32,6 +32,7 @@ try {
   writeFileSync(`${OUT}bad.mov`, 'not a video');
   await page.setInputFiles('input[type=file]', `${OUT}bad.mov`);
   await page.waitForSelector('text=cannot read that video format'); ok('explains an unsupported video', true);
+  ok('offers to do everything by itself', await page.isChecked('text=Find the plays for me')); await page.uncheck('text=Find the plays for me');
   await page.setInputFiles('input[type=file]', `${OUT}play.mp4`);
   await page.waitForSelector('video.src'); ok('opens a real MP4', true);
 

@@ -2,6 +2,7 @@ import { fieldMap } from './homography';
 import { at, between, burst, distance, smooth, topSpeed, YPS_TO_MPH, type Sample } from './motion';
 import { nameRoute, type Route } from './routes';
 import type { Play, Project, Pt, Side } from './types';
+import { viewMap } from './view';
 
 /** Position from the offence's point of view: depth past the line of scrimmage, and yards right of the middle. */
 export type Rel = { depth: number; right: number };
@@ -40,6 +41,12 @@ export function playInfo(proj: Project, play: Play): PlayInfo {
 export function pathsOf(proj: Project, play: Play) {
   const game = proj.games.find((g) => g.id === play.gameId);
   const map = fieldMap(game?.mappings.find((m) => m.id === play.mappingId));
+  // A field matched by hand wins, as long as the camera stood still. Otherwise use what the app measured from the picture.
+  if ((!map || play.cameraMoved) && play.view) {
+    const v = viewMap(play.view);
+    return play.tracks.map((track) => ({ track, path: track.points.flatMap((q) => { const p = v.toField(q, q.t); return p ? [{ t: q.t, ...p }] : []; }) }))
+      .filter((q) => q.path.length > 1).map((q) => ({ track: q.track, path: smooth(q.path) }));
+  }
   if (!map || play.cameraMoved) return null;
   return play.tracks.filter((t) => t.points.length > 1)
     .map((t) => ({ track: t, path: smooth(t.points.map((q) => ({ t: q.t, ...map.toField(q) }))) }));
