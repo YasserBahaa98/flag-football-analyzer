@@ -5,7 +5,7 @@ import { calm } from '../core/line';
 import { at, between, YPS_TO_MPH } from '../core/motion';
 import type { Play, Project, Pt } from '../core/types';
 import { ballChoice, effort, forkTime, whatIf, type BallPlan, type Change } from '../core/variation';
-import { DOUBT } from './auto';
+import { DOUBT, placed } from './auto';
 import { download, f1, Jersey, Menu, outcome, playTitle, Seg, smoothLines, Success, who } from './bits';
 import { tookSnap } from './auto';
 import { Icon, PlayIcon, type IconName } from './icons';
@@ -211,7 +211,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
         <div class="panel stack"><h2>{top ? 'What really happened' : 'What happened'}</h2>
           <div class="stats two"><div class="stat"><b class="num">{real.gain ?? '–'}</b><span>yards gained</span></div><div class="stat"><b class="num">{f1(real.timeToThrow)}</b><span>seconds to throw</span></div>{real.throwAt && <div class="stat"><b class="num">{Math.round(real.throwAt.depth)}</b><span>yards downfield (est.)</span></div>}{real.yac !== undefined && <div class="stat"><b class="num">{Math.round(real.yac)}</b><span>yards after catch (est.)</span></div>}</div>
           {space && !few && (short > 0 || !spaceAt(info, t, board ?? undefined).length) && <p class="small muted">Show space: {!spaceAt(info, t, board ?? undefined).length ? 'too few defenders are in the picture at this moment to show it.' : 'not every defender is in the picture at this moment, so someone may be closer than shown.'}</p>}
-          {play.auto && <p class="small muted">Made by the app. The yard line is not known, so the play is placed at midfield.</p>}
+          {play.auto && <p class="small muted">Made by the app. {placed(play)}</p>}
           {play.auto && play.auto.doubts.length > 0 && <details class="small"><summary><b>Not certain about {play.auto.doubts.length} {play.auto.doubts.length === 1 ? 'thing' : 'things'}</b></summary><ul style="margin:4px 0;padding-left:18px">{play.auto.doubts.map((k) => <li key={k}>{DOUBT[k]}</li>)}</ul><a href={href('film', { game: play.gameId, play: play.id })}>Check it in the film room</a></details>}
           {real.losGuessed && <p class="small muted">The line of scrimmage was estimated from where the offence stood.</p>}
           {real.fewDefenders && <p class="small muted">To see who was open, follow at least as many defenders as receivers. This play has {real.fewDefenders.defenders} {real.fewDefenders.defenders === 1 ? 'defender' : 'defenders'} and {real.fewDefenders.receivers} {real.fewDefenders.receivers === 1 ? 'receiver' : 'receivers'}. <a href={href('film', { play: play.id })}>Add players</a></p>}

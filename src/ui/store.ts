@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { invalidate } from '../core/analyze';
 import { mendPassers } from '../core/ball';
 import { gameFromFile, oldAutoName } from '../core/name';
+import { placePlays } from '../core/place';
 import { emptyProject, type Play, type Project } from '../core/types';
 import { demoProject } from '../demo/demo';
 
@@ -45,6 +46,9 @@ export async function flush() {
 }
 function touched() { saveState = 'saving'; clearTimeout(timer); timer = window.setTimeout(flush, 500); notify(); }
 
+/** Puts a game's plays where they belong on the pitch. Also mends plays saved before the app could do that. */
+export function placeGame(p: Project, id: string) { const l = placePlays(p.plays.filter((q) => q.gameId === id), p.field); l.forEach((q) => invalidate(q)); return l.length > 0; }
+
 /** Change anything in the project. `recount` is only left out when no existing play changes: a replay on screen then stays as it is. */
 export function edit(fn: (p: Project) => void, recount = true) { fn(project); if (recount) invalidate(); touched(); }
 
@@ -70,10 +74,10 @@ export async function openProject(id: 'team' | 'demo') {
   const saved = await read(id).catch(() => undefined);
   project = saved ?? (id === 'demo' ? demoProject() : emptyProject());
   project.games.forEach((g) => { if (g.video && oldAutoName(g.name)) g.name = gameFromFile(g.video.name).name; });
-  mendPassers(project); localStorage.setItem('ffa-open', id);
-  saveState = 'saved'; undoStack.length = 0; invalidate(); notify();
+  localStorage.setItem('ffa-open', id);
+  saveState = 'saved'; undoStack.length = 0; const placed = project.games.filter((g) => placeGame(project, g.id)).length; mendPassers(project); invalidate(); if (placed) touched(); else notify();
 }
-export function replaceProject(p: Project) { project = p; mendPassers(p); undoStack.length = 0; localStorage.setItem('ffa-open', p.id); invalidate(); touched(); }
+export function replaceProject(p: Project) { project = p; undoStack.length = 0; p.games.forEach((g) => placeGame(p, g.id)); mendPassers(p); localStorage.setItem('ffa-open', p.id); invalidate(); touched(); }
 export const resetDemo = () => replaceProject(demoProject());
 export const teamHasWork = async () => { const p = await read('team').catch(() => undefined); return !!p && (p.games.length > 0 || p.players.length > 0); };
 export const lastOpen = () => localStorage.getItem('ffa-open') as 'team' | 'demo' | null;

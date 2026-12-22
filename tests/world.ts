@@ -10,17 +10,17 @@ const hash = (x: number, y: number) => { let h = (x * 374761393 + y * 668265263)
 const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v); return (hash(i, j) * (1 - a) + hash(i + 1, j) * a) * (1 - b) + (hash(i, j + 1) * (1 - a) + hash(i + 1, j + 1) * a) * b; };
 export function rng(seed: number) { let s = seed; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
-export type World = { height: number; lens: number; lines: boolean; angle: number; look: (t: number) => { yaw: number; zoom: number }; pitch: number };
+export type World = { height: number; lens: number; lines: boolean; angle: number; look: (t: number) => { yaw: number; zoom: number }; pitch: number; /** How far the ball lies from the end line on the left; the paint then stops at both end lines. */ from?: number };
 export const poseOf = (w: World, t: number): Pose => { const { yaw, zoom } = w.look(t); return { t, r: mul(spin(0, yaw, 0), tilt(w.pitch, 0)), f: w.lens * zoom, ok: true }; };
 /** Field position (x along the field from the ball, y away from the camera) to a place on the ground seen from the camera. */
 export const ground = (w: World, p: Pt, depth = 24): Pt => { const c = Math.cos(w.angle), s = Math.sin(w.angle); return { x: p.x * c - p.y * s, y: depth + p.x * s + p.y * c }; };
 export function draw(w: World, t: number, rows: number): Gray {
-  const h = rows, W = Math.round((rows * ASPECT) / 2) * 2, d = new Uint8Array(W * h), pose = poseOf(w, t), c = Math.cos(w.angle), s = Math.sin(w.angle), foot = (540 / rows) * 0.0009;
+  const h = rows, W = Math.round((rows * ASPECT) / 2) * 2, d = new Uint8Array(W * h), pose = poseOf(w, t), c = Math.cos(w.angle), s = Math.sin(w.angle), shift = w.from === undefined ? 1.7 : 5 - (w.from % 5), foot = (540 / rows) * 0.0009;
   for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
     const p = { x: (x + 0.5) / W, y: (y + 0.5) / h }, g = toGround(p, pose, w.height, ASPECT); let v: number;
     if (g && Math.hypot(g.x, g.y) < 90) {
       const far = Math.hypot(g.x, g.y), fine = Math.min(1, 14 / far); v = 92 + 60 * (noise(g.x * 0.7 + 50, g.y * 0.7 + 50) - 0.5) + 50 * fine * (noise(g.x * 3 + 90, g.y * 3) - 0.5);
-      if (w.lines) { const u = g.x * c + (g.y - 24) * s, q = -g.x * s + (g.y - 24) * c, blur = 0.06 + far * far * foot * 0.12, near = Math.abs(u - Math.round((u - 1.7) / 5) * 5 - 1.7), side = Math.min(Math.abs(q - 12.5), Math.abs(q + 12.5)); if (Math.abs(q) < 12.6 && near < 0.07 + far * foot) v += 110 * Math.min(1, 0.07 / (far * foot) + 0.3); if (side < blur + 0.05) v += 90 * Math.min(1, 0.1 / blur + 0.2); }
+      if (w.lines) { const u = g.x * c + (g.y - 24) * s, q = -g.x * s + (g.y - 24) * c, blur = 0.06 + far * far * foot * 0.12, near = Math.abs(u - Math.round((u - shift) / 5) * 5 - shift), side = Math.min(Math.abs(q - 12.5), Math.abs(q + 12.5)); const X = w.from === undefined ? 20 : u + w.from, inside = X > -0.1 && X < 70.1, blank = w.from !== undefined && ((X > 0.5 && X < 9.5) || (X > 60.5 && X < 69.5)); if (inside && !blank && Math.abs(q) < 12.6 && near < 0.07 + far * foot) v += 110 * Math.min(1, 0.07 / (far * foot) + 0.3); if (inside && side < blur + 0.05) v += 90 * Math.min(1, 0.1 / blur + 0.2); }
     } else { const q = turn(pose.r, ray(p, pose.f, ASPECT)), a = Math.atan2(q[0], q[2]) * 40, b = (q[1] / Math.hypot(q[0], q[2])) * 40; v = b > 7 ? 205 : 60 + 90 * noise(a + 200, b + 200) + 40 * noise(a * 3 + 200, b * 3 + 200); }
     d[y * W + x] = Math.max(0, Math.min(255, v));
   }

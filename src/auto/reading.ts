@@ -32,11 +32,13 @@ const shirtGap = (a: number[], b: number[]) => { const l = (a[0] + a[1] + a[2] -
 const shirtAt = (p: Path, t: number): [number, number, number] | undefined => { const l = p.pts.filter((q) => q.color && q.t > t - 1 && q.t < t + 1.5).map((q) => q.color!); return l.length > 3 ? [med(l.map((c) => c[0])), med(l.map((c) => c[1])), med(l.map((c) => c[2]))] : p.color; };
 
 /** `across` is the direction of the yard lines when paint shows it; `size` is the most players a side. */
-export function readPlay(paths: Path[], from: number, to: number, opt: { across?: number; size: number; width: number; height: number; lens: number }): Reading | null {
+export function readPlay(paths: Path[], from: number, to: number, opt: { across?: number; /** Paint runs this way or square to it, but which is not known. */ square?: number; /** The sidelines, as distances from the camera along `across`. */ pitch?: { across: Pt; near: number; far: number }; size: number; width: number; height: number; lens: number }): Reading | null {
   const all = paths.filter((p) => p.pts[p.pts.length - 1].t - p.pts[0].t > 1).map((path) => ({ path, line: smooth(path.pts.map((q) => ({ t: q.t, ...q.g }))) }));
-  if (all.length < 6) return null;
   /** How shaky a place that far from a camera that low is, in yards. */
   const shaky = (q: Pt) => ((q.x * q.x + q.y * q.y) / (opt.lens * opt.height)) * 0.0035;
+  // Coaches, substitutes and spectators stand past the sidelines. Whoever is nearly always out there is not in the play.
+  if (opt.pitch) { const { across: a, near, far } = opt.pitch, off = (q: Pt) => { const v = q.x * a.x + q.y * a.y; return Math.max(near - v, v - far); }; for (let i = all.length; i-- > 0;) { const l = all[i].line, m = l[l.length >> 1]; if (l.filter((q) => off(q) > 0.4 + Math.min(1.2, shaky(m) * 0.5)).length > l.length * 0.8) all.splice(i, 1); } }
+  if (all.length < 6) return null;
   // How many people are running at each moment, leaving out jitter.
   const step = 0.1, n = Math.floor((to - from) / step), speeds = all.map((a) => Array.from({ length: n }, (_, i) => at(a.line, from + i * step, 0.05)?.speed ?? 0).map((v) => (v < 1.2 + shaky(a.line[a.line.length >> 1]) * 1.5 ? 0 : v)));
   const runs = speeds.map((s) => s.filter((v) => v > 2.6).length * step), movers = all.map((_, i) => i).filter((i) => runs[i] > 0.5); if (movers.length < 4) return null;
@@ -53,7 +55,8 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   // Which way? Yard lines tell us the axis; otherwise everyone's first steps do, because receivers and defenders both go downfield.
   const steps = movers.map((m) => { const a = here(all[m].line, snap), b = here(all[m].line, t1); return a && b ? { x: b.x - a.x, y: b.y - a.y } : null; }).filter((q): q is Pt => !!q && Math.hypot(q.x, q.y) > 2);
   let axis: Pt; if (opt.across !== undefined) axis = { x: -Math.sin(opt.across), y: Math.cos(opt.across) };
-  else { let c = 0, s = 0; for (const q of steps) { const a = 2 * Math.atan2(q.y, q.x), w = Math.min(6, Math.hypot(q.x, q.y)); c += w * Math.cos(a); s += w * Math.sin(a); } /* a side view means the field usually runs left to right */ const W = steps.reduce((a, q) => a + Math.min(6, Math.hypot(q.x, q.y)), 0); c += 6 + W * 0.7; const a = Math.atan2(s, c) / 2; axis = { x: Math.cos(a), y: Math.sin(a) }; }
+  else { let c = 0, s = 0; for (const q of steps) { const a = 2 * Math.atan2(q.y, q.x), w = Math.min(6, Math.hypot(q.x, q.y)); c += w * Math.cos(a); s += w * Math.sin(a); } /* a side view means the field usually runs left to right */ const W = steps.reduce((a, q) => a + Math.min(6, Math.hypot(q.x, q.y)), 0); c += 6 + W * 0.7; const a = Math.atan2(s, c) / 2; axis = { x: Math.cos(a), y: Math.sin(a) };
+    if (opt.square !== undefined) { const q = opt.square + Math.round((a - opt.square) / (Math.PI / 2)) * (Math.PI / 2); axis = { x: Math.cos(q), y: Math.sin(q) }; } }
   const push = steps.reduce((a, q) => a + Math.sign(dot(q, axis)) * Math.min(5, Math.abs(dot(q, axis))), 0), total = steps.reduce((a, q) => a + Math.min(5, Math.abs(dot(q, axis))), 0), way = push >= 0 ? 1 : -1, down = { x: axis.x * way, y: axis.y * way }, side = { x: -down.y, y: down.x };
   // The camera leaves people behind in a long play. Whoever stood there at the snap and was seen for a while after it took part.
   const long = Math.max(1, Math.min(4, end - snap));

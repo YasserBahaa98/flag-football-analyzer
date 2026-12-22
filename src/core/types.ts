@@ -24,7 +24,9 @@ export type Game = {
 };
 
 export type TrackPoint = { t: number; x: number; y: number; by: 'ai' | 'hand' };
-export type Track = { id: string; side?: Side; playerId?: string; points: TrackPoint[]; color?: [number, number, number] };
+export type Track = { id: string; side?: Side; playerId?: string; points: TrackPoint[]; color?: [number, number, number];
+  /** Set by the app, in place of `side`, for someone who stood outside the pitch all through the play. */
+  off?: Side };
 
 export type Moment = 'snap' | 'throw' | 'catch' | 'pull';
 export type Result = 'complete' | 'incomplete' | 'interception' | 'run' | 'sack' | 'penalty';
@@ -60,6 +62,9 @@ export type View = {
   poses: { t: number; r: number[]; f: number }[];
   /** A spot on the ground measured from the camera, the same spot on the field, and which way the field runs there. */
   from: Pt; at: Pt; along: Pt;
+  /** How each part of `at` is known: read from the paint, taken from other plays with the camera in the same spot, or
+   *  worked out as the one place where all plays fit on the pitch. Otherwise it is assumed. `grid`: the 5-yard lines show, but not which is which. */
+  known?: { x?: 'paint' | 'camera' | 'plays'; y?: 'paint' | 'camera' | 'plays'; grid?: boolean };
 };
 /** What the app worked out by itself and is not certain about. */
 export type Doubt = 'snap' | 'passer' | 'teams' | 'way' | 'yards' | 'people';

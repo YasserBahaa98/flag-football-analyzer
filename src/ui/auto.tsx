@@ -6,7 +6,7 @@ import { viewMap } from '../core/view';
 import type { Doubt, Game, Play, Project, Side } from '../core/types';
 import { crowd, lines, type RunLog } from '../auto/log';
 import { clock, download } from './bits';
-import { edit, editPlay, getProject, href } from './store';
+import { edit, editPlay, getProject, href, placeGame } from './store';
 import { DemoSource, VideoSource, type Source } from './source';
 
 type Job = { run?: AutoRun; step?: Step; done?: { made: number; skipped: Skipped[]; stopped?: boolean }; error?: string; playId?: string; log?: RunLog };
@@ -31,7 +31,7 @@ async function faces(s: VideoSource, m: Made): Promise<Partial<Record<Side, stri
 }
 
 /** Changes which team is which on a play the app made. Players already named by hand stay as they are. */
-export function flipPlay(p: Play) { const o = (s: Side): Side => (s === 'us' ? 'them' : 'us'); p.offense = o(p.offense); p.tracks.forEach((k) => { if (k.side && !k.playerId) k.side = o(k.side); }); if (!p.tracks.some((k) => k.id === p.passerId)) p.passerId = undefined; }
+export function flipPlay(p: Play) { const o = (s: Side): Side => (s === 'us' ? 'them' : 'us'); p.offense = o(p.offense); p.tracks.forEach((k) => { if (k.side && !k.playerId) k.side = o(k.side); if (k.off) k.off = o(k.off); }); if (!p.tracks.some((k) => k.id === p.passerId)) p.passerId = undefined; }
 /** Someone says who took the snap, so it is no longer a guess. */
 export function tookSnap(p: Play, id?: string) { p.passerId = id; if (p.auto) { p.auto.told = true; p.auto.doubts = p.auto.doubts.filter((k) => k !== 'passer'); } }
 const swapGame = (id: string) => edit((p) => { const g = p.games.find((q) => q.id === id)!; const { us, them } = g.shirts ?? {}; g.shirts = { us: them, them: us }; g.faces = { us: g.faces?.them, them: g.faces?.us }; p.plays.filter((q) => q.gameId === id && q.auto && !q.tracks.some((k) => k.playerId)).forEach(flipPlay); });
@@ -49,11 +49,11 @@ export async function startAuto(game: Game, source: VideoSource, play?: Play) {
       const g = await home(); if (!g) return;
       const pics = m.colors && !g.faces ? await faces(copy, m).catch(() => undefined) : undefined; if (pics && !await home()) return; const made = toPlay(m, g);
       edit((p) => { const q = p.games.find((x) => x.id === game.id)!; if (m.colors && !q.shirts) { q.shirts = { us: m.colors.offence, them: m.colors.defence }; if (pics) q.faces = pics; } }, false);
-      if (play) editPlay(play.id, (p) => {
+      if (play) { editPlay(play.id, (p) => {
         const mine = p.tracks.filter((k) => k.playerId || k.points.some((q) => q.by === 'hand')); p.tracks = [...mine, ...made.tracks]; p.view = made.view; p.auto = made.auto; p.offense = made.offense; p.dir = made.dir; p.losX = made.losX; p.passerId = p.passerId && mine.some((k) => k.playerId === p.passerId) ? p.passerId : made.passerId; p.moments.snap ??= made.moments.snap;
-      });
+      }); edit((p) => { placeGame(p, game.id); }, false); }
       // Plays you cut yourself are left alone.
-      else edit((p) => { if (!p.plays.some((q) => q.gameId === game.id && Math.min(q.end, made.end) - Math.max(q.start, made.start) > 0.5 * Math.min(q.end - q.start, made.end - made.start))) { p.plays.push(made); found.n++; } }, false);
+      else edit((p) => { if (!p.plays.some((q) => q.gameId === game.id && Math.min(q.end, made.end) - Math.max(q.start, made.start) > 0.5 * Math.min(q.end - q.start, made.end - made.start))) { p.plays.push(made); found.n++; placeGame(p, game.id); } }, false);
     },
   });
   set(game.id, { run, playId: play?.id }); const { log } = run; document.addEventListener('visibilitychange', away);
@@ -100,12 +100,14 @@ export const DOUBT: Record<Doubt, string> = {
   passer: 'Who took the snap. Choose the passer under Tag, or click them in the replay and press "Took the snap".',
   teams: 'Who is on which team. The shirts looked alike, so players were split by where they lined up.',
   way: 'Which way the offence was going. Change it with the arrows below if it is wrong.',
-  yards: 'Distances. No yard lines could be read, so they come from how tall people look and can be well off.',
+  yards: 'Where on the pitch it was. The painted lines did not show it all, so the place is worked out from the other plays and from where everyone fits on the pitch. Without any lines, distances can be off too.',
   people: 'Players. Someone may be missing, or somebody who is not playing, such as a referee, may be counted.',
 };
+/** How the app knows where on the pitch a play was. */
+export const placed = (p: Play) => { const k = p.view?.known, l = [k?.x, k?.y]; return l.every((h) => h === 'paint' || h === 'camera') ? 'Where on the pitch it was comes from the painted lines.' : l.every(Boolean) ? 'Where on the pitch it was is worked out from all the plays together.' : 'Where on the pitch it was is a guess: the lines did not show it.'; };
 export function AutoNote({ game, play, source }: { game: Game; play: Play; source: Source }) {
   const job = useJob(game.id); if (!play.auto) return null; const d = play.auto.doubts;
   return <div class={`note ${d.length ? 'warn' : ''} stack`} style="gap:6px"><b>{d.length ? 'Made by the app. Worth checking:' : 'Made by the app.'}</b>{d.length > 0 && <ul style="margin:0;padding-left:18px">{d.map((k) => <li key={k}>{DOUBT[k]}</li>)}</ul>}
-    <span class="small muted">The yard line is not known, so every play is placed at midfield.</span>
+    <span class="small muted">{placed(play)}</span>
     <div class="row"><a class="btn sm go" href={href('replay', { play: play.id })}>Watch the replay</a>{d.length > 0 && <button class="btn sm" onClick={() => editPlay(play.id, (p) => { p.auto!.doubts = []; })}>Looks right</button>}{canAuto(source) && !job?.run && <button class="btn sm" onClick={() => { if (confirm('Follow the players on this play again? Players you have named are kept.')) void startAuto(game, source, play); }}>Do this play again</button>}</div></div>;
 }

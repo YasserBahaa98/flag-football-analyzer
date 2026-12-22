@@ -31,17 +31,24 @@ export class Shot {
     const [from, to] = best, still = this.camera.graphics(), clear = (p: Pt) => !still.some((g) => p.x > g.x - 0.005 && p.x < g.x + g.w + 0.005 && p.y > g.y - 0.01 && p.y < g.y + g.h + 0.01);
     const frames = this.frames.slice(from, to).map((f, i) => ({ ...f, pose: i ? f.pose : { ...f.pose, ok: true }, lines: f.lines.filter((l) => clear(l.a) && clear(l.b)) })), links = this.camera.links.slice(from, to).map((l) => ({ ...l, from: l.from < from ? -1 : l.from - from })), seen = this.seen.slice(from, to);
     if (frames.length < 20 || frames[frames.length - 1].pose.t - frames[0].pose.t < 3) return { why: 'short' };
-    const shot = solveShot(frames, links, this.aspect, 1.1 / 270, { noLines: opt.noLines }); if (!shot) return { why: 'ground' };
-    const t0 = frames[0].pose.t, t1 = frames[frames.length - 1].pose.t, grid = shot.paint?.grid, paths = followPeople(shot.poses.map((pose, i) => ({ pose, seen: seen[i] })), shot.height, this.aspect);
-    const r = readPlay(paths, t0, t1, { across: grid ? shot.paint!.angle + (grid.across * Math.PI) / 2 : undefined, size: opt.size, width: opt.field.width, height: shot.height, lens: shot.poses[0].f });
+    const shot = solveShot(frames, links, this.aspect, 1.1 / 270, { noLines: opt.noLines, field: opt.field }); if (!shot) return { why: 'ground' };
+    const t0 = frames[0].pose.t, t1 = frames[frames.length - 1].pose.t, grid = shot.paint?.grid, laid = shot.paint?.laid, paths = followPeople(shot.poses.map((pose, i) => ({ pose, seen: seen[i] })), shot.height, this.aspect);
+    const r = readPlay(paths, t0, t1, { across: grid ? shot.paint!.angle + (grid.across * Math.PI) / 2 : undefined, square: shot.paint?.angle, pitch: laid, size: opt.size, width: opt.field.width, height: shot.height, lens: shot.poses[0].f });
     if (!r) return { why: 'people' };
     if (!opt.trust && (r.reach < 3 || (r.burst ? r.burst < 2.2 || r.pace < 3 : r.pace < 4.2))) return { why: 'calm' };
     const dir: 1 | -1 = r.down.x >= 0 ? 1 : -1, start = Math.max(t0, r.snap - 2), end = Math.min(t1, r.end + 0.7), n = (v: number, d = 5) => Number(v.toFixed(d)), doubts: Doubt[] = [];
-    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.passer) doubts.push('passer'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!grid) doubts.push('yards'); if (!r.sure.people) doubts.push('people');
+    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.passer) doubts.push('passer'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!r.sure.people) doubts.push('people');
+    // Where the ball lies on the pitch, as far as the paint shows it. The rest is filled in later from the other plays (see core/place.ts).
+    const along = { x: r.down.x * dir, y: r.down.y * dir }, bx = r.ball.x * along.x + r.ball.y * along.y, by = -r.ball.x * along.y + r.ball.y * along.x, { length: L, width: W } = opt.field, known: View['known'] = {}, at = { x: L / 2, y: W / 2 };
+    if (laid) { at.y = by - (laid.near + laid.far - W) / 2; known.y = 'paint'; }
+    if (grid) { const turned = shot.paint!.angle + (grid.across * Math.PI) / 2, step = bx - grid.offset * (Math.cos(turned) * along.y - Math.sin(turned) * along.x), phase = ((step % 5) + 5) % 5; known.grid = true; at.x = laid ? bx - laid.end : phase + 5 * Math.round((L / 2 - phase) / 5); if (laid?.sureEnd) known.x = 'paint'; }
+    // A play starts on the pitch. A crowd beside it does not make one.
+    if (!opt.trust && laid && Math.abs(at.y - W / 2) > W / 2 + 1) return { why: 'people' };
+    if (!known.x || !known.y) doubts.push('yards');
     const view: View = {
       method: grid ? 'lines' : 'people', aspect: this.aspect, height: n(shot.height, 3),
       poses: shot.poses.filter((p) => p.t > start - 0.5 && p.t < end + 0.5).map((p) => ({ t: n(p.t, 3), r: p.r.map((v) => n(v, 6)), f: n(p.f) })),
-      from: { x: n(r.ball.x, 3), y: n(r.ball.y, 3) }, at: { x: opt.field.length / 2, y: opt.field.width / 2 }, along: { x: n(r.down.x * dir), y: n(r.down.y * dir) },
+      from: { x: n(r.ball.x, 3), y: n(r.ball.y, 3) }, at: { x: n(at.x, 3), y: n(at.y, 3) }, along: { x: n(along.x), y: n(along.y) }, known,
     };
     const tracks = r.actors.map((q, i) => ({ offence: q.team === r.offence, passer: i === r.passer, color: q.color?.map((v) => Math.round(v)) as Color | undefined, points: q.path.pts.filter((p) => p.t >= start - 0.3 && p.t <= end + 0.3).map((p) => ({ t: n(p.t, 3), x: n(p.img.x), y: n(p.img.y), by: 'ai' as const })) })).filter((q) => q.points.length > 3);
     return { made: { start: n(start, 3), end: n(end, 3), snap: n(r.snap, 3), dir, view, doubts, tracks, colors: r.sure.teams ? { offence: r.colors[r.offence]!, defence: r.colors[1 - r.offence]! } : undefined } };

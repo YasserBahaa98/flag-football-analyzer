@@ -1,8 +1,10 @@
 // Uses painted lines to sharpen the camera. On any marked field the lines run in two directions at
 // right angles, and flag and American football lines sit a whole number of 5 yards apart.
+import type { Field } from '../core/types';
 import { levelFrom, TALL, toGround, toPicture, type Level, type Person } from './ground';
 import type { Segment } from './lines';
-import { polish } from './polish';
+import { layPitch, type Laid } from './pitch';
+import { polish, type Rails } from './polish';
 import { mul, solveN, tilt, replay, type Link, type M3, type Pose } from './view';
 import { size } from './size';
 
@@ -12,6 +14,8 @@ export type Paint = {
   angle: number; share: number; count: number;
   /** Set when the lines sit on a 5-yard grid: which set (0 or 1), and where the grid starts along its normal. */
   grid?: { across: 0 | 1; offset: number; match: number; lines: number[]; error?: number };
+  /** Where the whole pitch lies on the paint, when the sidelines show. */
+  laid?: Laid;
 };
 export type Solved = { poses: Pose[]; height: number; level: Level; paint?: Paint; f0: number; method: 'lines' | 'people' };
 
@@ -71,13 +75,13 @@ export function alignLines(use: { s: Segment; pose: Pose }[], lev: Level, aspect
 }
 
 /** Looks for a 5-yard grid in one set of lines. `at` are distances along the normal, in roughly-right yards. */
-export function findGrid(at: { d: number; w: number }[], reach = 0.22): { scale: number; offset: number; match: number; lines: number[] } | null {
+export function findGrid(at: { d: number; w: number }[], reach = 0.22, need = 0.8): { scale: number; offset: number; match: number; lines: number[] } | null {
   if (at.length < 3) return null; const W = at.reduce((a, q) => a + q.w, 0); let best = { m: 0, k: 1, ph: 0 };
   for (let k = 1 - reach; k <= 1 + reach; k += 0.002) { let c = 0, s = 0; for (const q of at) { const a = (2 * Math.PI * q.d * k) / 5; c += q.w * Math.cos(a); s += q.w * Math.sin(a); } const m = Math.hypot(c, s) / W - 0.25 * Math.log(k) ** 2; if (m > best.m) best = { m, k, ph: Math.atan2(s, c) }; }
   const offset = (best.ph * 5) / (2 * Math.PI), near = new Map<number, number>();
   for (const q of at) { const v = (q.d * best.k - offset) / 5, n = Math.round(v); if (Math.abs(v - n) < 0.12) near.set(n, (near.get(n) ?? 0) + q.w); }
   const lines = [...near].filter(([, w]) => w > W * 0.02).map(([n]) => n).sort((a, b) => a - b);
-  return lines.length >= 3 && best.m > 0.8 ? { scale: best.k, offset, match: best.m, lines } : null;
+  return lines.length >= (need < 0.8 ? 2 : 3) && best.m > need ? { scale: best.k, offset, match: best.m, lines } : null;
 }
 
 type Set = { d: number; w: number; dir: number }[];
@@ -90,36 +94,55 @@ function offsets(all: { s: Segment; pose: Pose }[], p: number[], k: number, H: n
   });
 }
 /** Everything about one unbroken shot: lens, tilt, camera height, field direction and scale. */
-export function solveShot(frames: Frame[], links: Link[], aspect: number, tol: number, opt: { f0?: number; tall?: number; noLines?: boolean } = {}): Solved | null {
+export function solveShot(frames: Frame[], links: Link[], aspect: number, tol: number, opt: { f0?: number; tall?: number; noLines?: boolean; field?: Field } = {}): Solved | null {
   // Paint gives long straight strips in every picture. Rough grass and shadows only give scraps, which must not pass for lines.
-  const looked = frames.filter((f) => f.lines.length).length, painted = frames.reduce((n, f) => n + f.lines.filter((s) => s.len > 0.4).length, 0) >= looked * 1.2;
-  const base = frames.map((f) => f.pose), long = opt.noLines || !painted ? [] : frames.flatMap((f, i) => f.lines.filter((s) => s.len > 0.2).map((s) => ({ s, i }))), every = Math.max(1, long.length / 220), pickd = long.filter((_, n) => Math.floor(n / every) !== Math.floor((n - 1) / every));
+  const looked = frames.filter((f) => f.lines.length).length, painted = frames.reduce((n, f) => n + f.lines.filter((s) => s.len > 0.4).length, 0) >= looked * 1.2, maybe = !!opt.field && frames.reduce((n, f) => n + f.lines.filter((s) => s.len > 0.2).length, 0) >= looked * 3;
+  const base = frames.map((f) => f.pose), long = opt.noLines || !(painted || maybe) ? [] : frames.flatMap((f, i) => f.lines.filter((s) => s.len > 0.2).map((s) => ({ s, i }))), every = Math.max(1, long.length / 220), pickd = long.filter((_, n) => Math.floor(n / every) !== Math.floor((n - 1) / every));
+  type Way = { across: 0 | 1; g: NonNullable<ReturnType<typeof findGrid>> };
+  const lay = (poses: Pose[], height: number, angle: number, offset: number) => (opt.field ? layPitch(frames, poses, height, aspect, angle, offset, opt.field) : null);
   const tryLens = (f0: number) => {
     const rp = replay(base, links, f0, tol), fr = frames.map((f, i) => ({ ...f, pose: rp.poses[i] })).filter((f) => f.pose.ok), lev = levelFrom(fr, aspect); if (!lev) return null; const by = tilt(lev.pitch, lev.roll);
     const all = pickd.filter((q) => rp.poses[q.i].ok).map((q) => ({ s: q.s, pose: rp.poses[q.i] })).filter((q) => { const p = tilted(q.pose, by); return [q.s.a, q.s.b].every((e) => { const g = toGround(e, p, lev.height * 1.1, aspect); return g && Math.hypot(g.x, g.y) < 100; }); });
     let fit = alignLines(all, lev, aspect); if (fit && fit.share < 0.4) fit = null;
-    let held = lev, grid: { across: 0 | 1; g: NonNullable<ReturnType<typeof findGrid>> } | null = null;
-    if (fit) { held = levelFrom(fr, aspect, { pitch: fit.p[0], roll: fit.p[1] }) ?? lev; for (const k of [0, 1] as const) { const g = findGrid(offsets(all, fit.p, k, held.height * (opt.tall ?? 1), aspect)); if (g && (!grid || g.match * g.lines.length > grid.g.match * grid.g.lines.length)) grid = { across: k, g }; } }
+    let held = lev, grid: Way | null = null; const ways: Way[] = [];
+    if (fit) { held = levelFrom(fr, aspect, { pitch: fit.p[0], roll: fit.p[1] }) ?? lev; for (const k of [0, 1] as const) { const g = findGrid(offsets(all, fit.p, k, held.height * (opt.tall ?? 1), aspect), 0.22, opt.field ? 0.5 : 0.8); if (g) ways.push({ across: k, g }); if (g && (!grid || g.match * g.lines.length > grid.g.match * grid.g.lines.length)) grid = { across: k, g }; } }
     // The right lens makes the background, the people and the painted lines all agree.
     const cost = (rp.err / tol) * 5 + held.cost * 1.5 + (fit ? fit.cost * 3 - (grid ? grid.g.match * Math.min(1, grid.g.lines.length / 6) * 0.6 : 0) : 3) + 0.12 * (Math.log(f0 / 1.25) / 0.5) ** 2;
-    return { f0, rp, lev: held, fit, all, grid, cost };
+    return { f0, rp, lev: held, fit, all, grid, ways, cost };
   };
   type Got = NonNullable<ReturnType<typeof tryLens>>; let best: Got | null = null;
   const tried: Got[] = []; const look = (f: number) => { const g = tryLens(f); if (g) tried.push(g); if (g && (!best || g.cost < best.cost)) best = g; };
   if (opt.f0) look(opt.f0); else { for (const f of [0.75, 0.95, 1.2, 1.5, 1.9, 2.4, 3.1, 4, 5]) look(f); for (const w of [0.12, 0.055, 0.025]) { const c = (best as Got | null)?.f0; if (!c) break; look(c * (1 - w)); look(c * (1 + w)); } }
   const b = best as Got | null; if (!b) return null;
+  type Seg = { poses: Pose[]; grid: { angle: number; offset: number; height: number } };
+  const on = (n: Seg, rails?: Rails) => polish(n.poses, frames.map((f) => f.lines), n.grid, aspect, rails), certain = (l: Laid | null): l is Laid => !!l && l.share > 0.35 && l.lead > 0.12 && (l.good >= 3 || (l.good === 2 && l.share > 1)) && Math.abs(l.far - l.near - opt.field!.width) < 1.3;
   const finish = (c: Got): Solved & { score: number } => {
     const by = tilt(c.lev.pitch, c.lev.roll); let height = c.lev.height * (opt.tall ?? 1), paint: Paint | undefined, poses = c.rp.poses.map((p) => tilted(p, by)), score = 0;
     if (c.fit) paint = { angle: c.fit.p[2], share: c.fit.share, count: c.all.length };
     if (paint && c.grid) {
-      const { g, across } = c.grid, turned = (across * Math.PI) / 2, done = polish(poses, frames.map((f) => f.lines), { angle: paint.angle + turned, offset: g.offset, height: height * g.scale }, aspect);
-      if (done && done.share > 0.6 && done.lines.length >= 3) { poses = done.poses; height = done.grid.height; paint.angle = done.grid.angle - turned; paint.grid = { across, offset: done.grid.offset, match: done.share, lines: done.lines, error: done.error }; score = done.share * done.weight; }
+      const { g, across } = c.grid, turned = (across * Math.PI) / 2;
+      let done = on({ poses, grid: { angle: paint.angle + turned, offset: g.offset, height: height * g.scale } }), laid = done && lay(done.poses, done.grid.height, done.grid.angle, done.grid.offset);
+      // The sidelines are a known distance apart, so further passes hold them there too. That settles a lens the yard lines alone leave open.
+      while (done && laid && laid.share > 0.2) {
+        const W = opt.field!.width, more: ReturnType<typeof on> = on(done, { near: laid.near, far: laid.far, width: W }), l: Laid | null = more && lay(more.poses, more.grid.height, more.grid.angle, more.grid.offset);
+        if (!more || !l || more.share < done.share - 0.08 || l.share <= laid.share) break; done = more; laid = l; if (Math.abs(l.far - l.near - W) < 0.6) break;
+      }
+      const sure = certain(laid);
+      if (done && done.share > (sure ? 0.4 : painted ? 0.6 : 2) && done.lines.length >= 3) {
+        poses = done.poses; height = done.grid.height; paint.angle = done.grid.angle - turned; paint.grid = { across, offset: done.grid.offset, match: done.share, lines: done.lines, error: done.error }; if (sure) paint.laid = laid!;
+        // Two sidelines can pass for 5-yard lines too, so what counts is how well the whole pitch lies on the paint.
+        score = done.share * done.weight * (opt.field ? (0.5 + 2 * Math.max(-0.2, Math.min(1.5, laid?.share ?? -0.2))) * (laid && laid.good < 2 ? 0.05 : 0.2 + 0.27 * Math.min(3, laid?.good ?? 0)) * (laid ? 0.4 + 0.6 * Math.exp(-(((laid.far - laid.near - opt.field.width) / 1.5) ** 2)) : 1) : 1);
+      }
     }
     return { poses, height, level: c.lev, paint, f0: c.f0, method: paint ? 'lines' : 'people', score };
   };
   // Several lenses can look right from one angle, so each good one is finished and the best match with the paint wins.
-  const spread: Got[] = []; for (const g of tried.filter((q) => q.grid).sort((x, y) => y.grid!.g.match * Math.min(8, y.grid!.g.lines.length) - y.cost - (x.grid!.g.match * Math.min(8, x.grid!.g.lines.length) - x.cost))) if (spread.length < 4 && spread.every((q) => Math.abs(Math.log(q.f0 / g.f0)) > 0.1)) spread.push(g);
+  const worth = (q: Got) => q.grid!.g.match * Math.min(8, q.grid!.g.lines.length) - q.cost, options = tried.flatMap((q) => q.ways.map((grid): Got => ({ ...q, grid }))).sort((x, y) => worth(y) - worth(x)), spread: Got[] = [];
+  for (const g of options) if (spread.length < 4 && spread.every((q) => q.grid!.across !== g.grid!.across || Math.abs(Math.log(q.f0 / g.f0)) > 0.1)) spread.push(g);
   const near = (f0: number) => { const g = tryLens(f0); return g?.grid ? [g] : []; }; if (spread[0] && !opt.f0) spread.push(...near(spread[0].f0 * 0.87), ...near(spread[0].f0 * 1.15));
-  const done = spread.map(finish).sort((x, y) => y.score - x.score)[0]; return done?.score ? done : finish({ ...b, grid: null });
+  const done = spread.map(finish).sort((x, y) => y.score - x.score)[0];
+  // Faint lines are only believed when the whole pitch fits on them.
+  if (!painted && maybe && !opt.noLines && !done?.paint?.laid) return solveShot(frames, links, aspect, tol, { ...opt, noLines: true });
+  return done?.score ? done : finish({ ...b, grid: null });
 }
 export { TALL };

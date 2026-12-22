@@ -37,7 +37,13 @@ describe('from pictures to players on a field, with a camera that turns', () => 
     const w: World = { height: 5, lens: 1.2, lines: true, angle: 0.12, pitch: -0.17, look: turning }, f = film(w, 1), s = spacing(w, f);
     console.log('lines', f.m.view.method, f.m.view.height, s, f.m.snap, f.m.doubts);
     expect(f.m.view.method).toBe('lines'); expect(Math.abs(f.m.view.height / 5 - 1)).toBeLessThan(0.06); expect(Math.abs(s.ratio - 1)).toBeLessThan(0.05); expect(s.off).toBeLessThan(0.6);
-    check(f, 1); expect(f.m.doubts).not.toContain('yards');
+    check(f, 1);
+    // The sidelines and the yard lines show, but not which yard line is which. The ball lay in the middle, 1.7 yards before a line.
+    const { at: spot, known } = f.m.view; expect(known).toEqual({ y: 'paint', grid: true }); expect(Math.abs(spot.y - 12.5)).toBeLessThan(0.6); expect(Math.abs(((spot.x + 1.7 + 2.5) % 5) - 2.5)).toBeLessThan(0.4); expect(f.m.doubts).toContain('yards');
+  }, 60000);
+  it('finds the true yard line when it can see where the field ends', () => {
+    const f = film({ height: 5, lens: 1.1, lines: true, angle: 0.1, pitch: -0.17, look: turning, from: 13.2 }, 1), { at: spot, known } = f.m.view;
+    expect(known).toEqual({ x: 'paint', y: 'paint', grid: true }); expect(Math.abs(spot.x - 13.2)).toBeLessThan(0.6); expect(Math.abs(spot.y - 12.5)).toBeLessThan(0.6); expect(f.m.doubts).not.toContain('yards');
   }, 60000);
   it('manages without any lines, from how tall people look, and says so', () => {
     const w: World = { height: 3, lens: 1.25, lines: false, angle: -0.08, pitch: -0.09, look: turning }, f = film(w, -1, 8), s = spacing(w, f);
