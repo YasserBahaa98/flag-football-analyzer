@@ -2,15 +2,16 @@
 // Runs RF-DETR off the main thread so the page stays responsive.
 import type * as Ort from 'onnxruntime-web';
 import checkUrl from './check.webp?url';
-import { repairHalf } from './half';
+import { openCard, type Answer } from './card';
+import { repairHalf, settle } from './half';
 import { agree, CHECK, shirt, SIZE, type Box, type Person } from './boxes';
 
 const PERSON = 1; // COCO category id used by this export
 
 export type ModelUrls = Record<'half' | 'full' | 'cpu', string>;
-export type Engine = { engine: 'gpu' | 'cpu'; model: keyof ModelUrls; threads: number; /** How many of these work side by side. */ copies: number; batch: number; card: string; ms: number; notes: string[] };
+export type Engine = { engine: 'gpu' | 'cpu'; model: keyof ModelUrls; threads: number; /** How many of these work side by side. */ copies: number; batch: number; /** The steps on the graphics card are replayed from a recording. */ recorded: boolean; card: string; ms: number; notes: string[] };
 export type WorkerRequest =
-  | { type: 'load'; modelUrls: ModelUrls; forceCpu?: boolean }
+  | { type: 'load'; modelUrls: ModelUrls; forceCpu?: boolean; /** Only the usual way of running, without a recording. */ plain?: boolean }
   | { type: 'detect'; id: number; pictures: ArrayBuffer[]; threshold: number };
 export type WorkerReply =
   | { type: 'progress'; loaded: number; total: number }
@@ -19,8 +20,9 @@ export type WorkerReply =
   | { type: 'error'; id?: number; message: string };
 
 let ort: typeof Ort;
-let session: Ort.InferenceSession | null = null;
-let batch = 1;
+/** One way of running the AI: how many pictures it takes at once, and how many rounds may be on their way. */
+type Runner = { batch: number; lanes: number; look: (input: Float32Array) => Promise<Answer>; close: () => Promise<unknown> };
+let runner: Runner | null = null;
 const reply = (m: WorkerReply) => postMessage(m);
 
 async function download(url: string): Promise<Uint8Array> {
@@ -54,11 +56,15 @@ function prepare(pictures: Uint8ClampedArray[]): Float32Array {
   pictures.forEach((px, k) => { for (let i = 0, j = 0, r = k * n * 3, g = r + n, b = g + n; i < n; i++, j += 4) { input[r + i] = R[px[j]]; input[g + i] = G[px[j + 1]]; input[b + i] = B[px[j + 2]]; } });
   return input;
 }
-async function infer(s: Ort.InferenceSession, input: Float32Array, count: number, threshold: number): Promise<Box[][]> {
-  const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', input, [count, 3, SIZE, SIZE]) });
-  const tensors = Object.values(out), boxT = tensors.find((t) => t.dims[2] === 4)!, logitT = tensors.find((t) => t !== boxT)!;
-  const [, queries, classes] = logitT.dims, logits = logitT.data as Float32Array, b = boxT.data as Float32Array;
-  return Array.from({ length: count }, (_, k) => {
+function plain(s: Ort.InferenceSession, batch: number): Runner {
+  return { batch, lanes: 1, close: () => s.release(), look: async (input) => {
+    const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', input, [batch, 3, SIZE, SIZE]) }), tensors = Object.values(out), box = tensors.find((t) => t.dims[2] === 4)!;
+    return { boxes: box.data as Float32Array, logits: tensors.find((t) => t !== box)!.data as Float32Array };
+  } };
+}
+function read({ boxes: b, logits }: Answer, batch: number, threshold: number): Box[][] {
+  const queries = b.length / 4 / batch, classes = logits.length / queries / batch;
+  return Array.from({ length: batch }, (_, k) => {
     const boxes: Box[] = [];
     for (let q = k * queries; q < (k + 1) * queries; q++) {
       const score = 1 / (1 + Math.exp(-logits[q * classes + PERSON]));
@@ -72,11 +78,13 @@ async function infer(s: Ort.InferenceSession, input: Float32Array, count: number
 
 let known: Uint8ClampedArray | null = null;
 /** Looks at a picture with known people in it. An engine that gets it wrong is not used, whatever the reason. */
-async function trial(s: Ort.InferenceSession, count: number): Promise<{ ok: boolean; found: string; ms: number }> {
+async function trial(r: Runner): Promise<{ ok: boolean; found: string; ms: number }> {
   if (!known) { const c = new OffscreenCanvas(SIZE, SIZE).getContext('2d')!; c.drawImage(await createImageBitmap(await (await fetch(checkUrl)).blob()), 0, 0, SIZE, SIZE); known = c.getImageData(0, 0, SIZE, SIZE).data; }
-  const input = prepare(Array(count).fill(known)); await infer(s, input, count, 0.5);
-  const t0 = performance.now(), seen = await infer(s, input, count, 0.35), ms = (performance.now() - t0) / count, hits = seen.map((b) => agree(CHECK, b));
-  return { ok: Math.min(...hits) >= CHECK.length - 1 && Math.max(...seen.map((b) => b.length)) <= CHECK.length + 8, found: `${Math.min(...hits)}/${CHECK.length}`, ms };
+  // An empty picture first and in between: an engine that only repeats an old answer is found out.
+  const full = prepare(Array(r.batch).fill(known)), empty = prepare(Array(r.batch).fill(new Uint8ClampedArray(known.length))); await r.look(empty); await r.look(full);
+  const many = r.lanes > 1 ? [full, empty, full, full, full, full] : [full], t0 = performance.now(), all = await Promise.all(many.map((x) => r.look(x))), ms = (performance.now() - t0) / many.length / r.batch;
+  const seen = all.filter((_, i) => many[i] === full).flatMap((a) => read(a, r.batch, 0.35)), none = all.filter((_, i) => many[i] === empty).flatMap((a) => read(a, r.batch, 0.35)), hits = seen.map((b) => agree(CHECK, b));
+  return { ok: Math.min(...hits) >= CHECK.length - 1 && Math.max(...seen.map((b) => b.length)) <= CHECK.length + 8 && none.every((b) => agree(CHECK, b) < 2), found: `${Math.min(...hits)}/${CHECK.length}`, ms };
 }
 
 type Adapter = { features: Set<string>; info?: { vendor?: string; architecture?: string; description?: string; isFallbackAdapter?: boolean } };
@@ -88,15 +96,26 @@ async function load(req: Extract<WorkerRequest, { type: 'load' }>) {
   else {
     ort = await import('onnxruntime-web/webgpu'); ort.env.webgpu.powerPreference = 'high-performance';
     for (const model of adapter.features.has('shader-f16') ? ['half', 'full'] as const : ['full'] as const) {
-      let s: Ort.InferenceSession | null = null;
+      let best: Runner | null = null, ms = Infinity, recorded = false; const say = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 160);
       try {
         const file = await download(req.modelUrls[model]); if (model === 'half' && !repairHalf(file)) throw new Error('the AI file has changed');
-        s = await ort.InferenceSession.create(file, { executionProviders: ['webgpu'], freeDimensionOverrides: { batch_size: 2, height: SIZE, width: SIZE } });
-        const t = await trial(s, 2); notes.push(`${model} on graphics card: ${t.found}, ${t.ms.toFixed(0)} ms`);
-        if (t.ok) { session = s; batch = 2; return reply({ type: 'ready', engine: 'gpu', model, threads: 1, copies: 1, batch, card, ms: t.ms, notes }); }
-      } catch (e) { notes.push(`${model} on graphics card failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`); }
-      await s?.release().catch(() => undefined);
+        // The usual way first. The recorded ways have to give the right answers too, and be faster on this very card.
+        const ways: { name: string; open: () => Promise<Runner> }[] = [{ name: '', open: async () => plain(await ort.InferenceSession.create(file, { executionProviders: ['webgpu'], freeDimensionOverrides: { batch_size: 2, height: SIZE, width: SIZE } }), 2) }];
+        const ready = req.plain ? null : model === 'half' ? settle(file) : file;
+        if (ready) for (const n of [2, 4]) ways.push({ name: `, recorded, ${n} at once`, open: async () => ({ ...await openCard(ort, ready, n), batch: n, lanes: 2 }) });
+        for (const [i, way] of ways.entries()) {
+          let r: Runner | null = null;
+          try { r = await way.open(); const t = await trial(r); notes.push(`${model} on graphics card${way.name}: ${t.found}, ${t.ms.toFixed(1)} ms`); if (t.ok && t.ms < ms * (i ? 0.95 : 1)) { const old: Runner | null = best; best = r; r = old; ms = t.ms; recorded = i > 0; } }
+          catch (e) { notes.push(`${model} on graphics card${way.name} failed: ${say(e)}`); if (i) { await r?.close().catch(() => undefined); break; } }
+          await r?.close().catch(() => undefined); if (!best) break;
+        }
+        // A failed recording may have upset the card, so the winner has to prove itself once more.
+        if (best && (await trial(best)).ok) { runner = best; return reply({ type: 'ready', engine: 'gpu', model, threads: 1, copies: 1, batch: best.batch, recorded, card, ms, notes }); }
+      } catch (e) { notes.push(`${model} on graphics card failed: ${say(e)}`); }
+      await best?.close().catch(() => undefined);
     }
+    // Trying out the recorded ways must never cost someone their graphics card: start afresh without them.
+    if (!req.plain && notes.some((n) => n.includes('recorded'))) throw new Error('recording upset the graphics card');
     console.warn('The graphics card could not be used', notes);
   }
   ort = await import('onnxruntime-web/wasm');
@@ -104,19 +123,31 @@ async function load(req: Extract<WorkerRequest, { type: 'load' }>) {
   const cores = navigator.hardwareConcurrency, many = self.crossOriginIsolated, copies = many && cores >= 4 ? 2 : 1, threads = !many ? 1 : copies > 1 ? Math.min(8, cores >> 1) : Math.max(1, cores - 1);
   ort.env.wasm.numThreads = threads;
   // This version adjusts itself to each picture, so two at once would change its answers.
-  session = await ort.InferenceSession.create(await download(req.modelUrls.cpu), { executionProviders: ['wasm'], freeDimensionOverrides: { batch_size: 1, height: SIZE, width: SIZE } }); batch = 1;
-  const t = await trial(session, 1); notes.push(`processor: ${t.found}, ${t.ms.toFixed(0)} ms`); if (!t.ok) throw new Error('The AI gave wrong answers on the test picture');
-  reply({ type: 'ready', engine: 'cpu', model: 'cpu', threads, copies, batch, card, ms: t.ms, notes });
+  runner = plain(await ort.InferenceSession.create(await download(req.modelUrls.cpu), { executionProviders: ['wasm'], freeDimensionOverrides: { batch_size: 1, height: SIZE, width: SIZE } }), 1);
+  const t = await trial(runner); notes.push(`processor: ${t.found}, ${t.ms.toFixed(0)} ms`); if (!t.ok) throw new Error('The AI gave wrong answers on the test picture');
+  reply({ type: 'ready', engine: 'cpu', model: 'cpu', threads, copies, batch: 1, recorded: false, card, ms: t.ms, notes });
 }
 
-let turn: Promise<unknown> = Promise.resolve();
+type Job = { input: Float32Array; ok: (a: Answer) => void; no: (e: unknown) => void };
+const line: Job[] = []; let flying = 0, free = 0;
+/** Sends full rounds. Pictures of different moments share a round; one that is not full only goes when nothing else is running. */
+function pump() {
+  const r = runner!;
+  while (flying < r.lanes && line.length && (line.length >= r.batch || !flying)) {
+    const jobs = line.splice(0, r.batch), size = jobs[0].input.length, input = r.batch === 1 ? jobs[0].input : new Float32Array(size * r.batch);
+    if (r.batch > 1) for (let i = 0; i < r.batch; i++) input.set((jobs[i] ?? jobs[0]).input, i * size);
+    flying++;
+    r.look(input).then(({ boxes, logits }) => { const b = boxes.length / r.batch, l = logits.length / r.batch; jobs.forEach((j, at) => j.ok({ boxes: boxes.subarray(at * b, (at + 1) * b), logits: logits.subarray(at * l, (at + 1) * l) })); }, (e) => jobs.forEach((j) => j.no(e)))
+      .finally(() => { flying--; pump(); });
+  }
+}
 async function detect(req: Extract<WorkerRequest, { type: 'detect' }>) {
-  const s = session; if (!s) throw new Error('Model is not loaded');
-  // The next pictures are prepared while the graphics card is still busy with the last ones.
-  const pictures = req.pictures.map((p) => new Uint8ClampedArray(p)), parts: { px: Uint8ClampedArray[]; input: Float32Array }[] = [];
-  for (let i = 0; i < pictures.length; i += batch) { const px = pictures.slice(i, i + batch), full = [...px]; while (full.length < batch) full.push(px[0]); parts.push({ px, input: prepare(full) }); }
-  const mine = turn.then(async () => { const t0 = performance.now(), out: Box[][] = []; for (const p of parts) out.push(...(await infer(s, p.input, batch, req.threshold)).slice(0, p.px.length)); return { out, ms: performance.now() - t0 }; });
-  turn = mine.catch(() => undefined); const { out, ms } = await mine;
+  if (!runner) throw new Error('Model is not loaded');
+  // Pictures are prepared as they arrive, while the engine is still busy with the last ones.
+  const pictures = req.pictures.map((p) => new Uint8ClampedArray(p)), came = performance.now(), answers = pictures.map((px) => { const input = prepare([px]); return new Promise<Answer>((ok, no) => { line.push({ input, ok, no }); }); });
+  pump(); const out = (await Promise.all(answers)).flatMap((a) => read(a, 1, req.threshold));
+  // Only the time nobody else has counted yet, as several rounds overlap.
+  const now = performance.now(), ms = now - Math.max(came, free); free = now;
   reply({ type: 'people', id: req.id, people: out.map((boxes, i) => boxes.map((b) => ({ ...b, color: shirt(pictures[i], b) }))), ms });
 }
 

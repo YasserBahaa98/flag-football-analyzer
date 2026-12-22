@@ -3,7 +3,7 @@ import { betterOption, playInfo, type PlayInfo } from '../core/analyze';
 import { ballAt, spaceAt } from '../core/ball';
 import { calm } from '../core/line';
 import { at, between, YPS_TO_MPH } from '../core/motion';
-import type { Project, Pt } from '../core/types';
+import type { Play, Project, Pt } from '../core/types';
 import { ballChoice, effort, forkTime, whatIf, type BallPlan, type Change } from '../core/variation';
 import { download, f1, Jersey, Menu, outcome, playTitle, Seg, smoothLines, Success, who } from './bits';
 import { Icon, PlayIcon, type IconName } from './icons';
@@ -13,19 +13,19 @@ import type { CamMode, Placed, RouteMode, Scene3D } from './scene3d';
 import { go, href, useStore } from './store';
 
 /** These stay as you set them while going from play to play. */
-let beside = false, details = true;
+let beside = false, details = true, saving = false;
 
 export function Replay({ q }: { q: URLSearchParams }) {
-  const [both, setBoth] = useState(beside), swap = () => { beside = !both; setBoth(beside); }, [facts, setFacts] = useState(details);
-  const proj = useStore(), plays = proj.plays.filter((p) => p.tracks.length && playInfo(proj, p).mapped);
+  const [both, setBoth] = useState(beside), swap = () => { if (saving) return; beside = !both; setBoth(beside); }, [facts, setFacts] = useState(details);
+  const proj = useStore(), turn = (p: Play) => proj.games.findIndex((g) => g.id === p.gameId), inOrder = (l: Play[]) => l.sort((a, b) => turn(a) - turn(b) || a.start - b.start), plays = inOrder(proj.plays.filter((p) => p.tracks.length && playInfo(proj, p).mapped));
   const play = proj.plays.find((p) => p.id === q.get('play')) ?? plays[0];
   if (!play) return <><div class="top"><h1>Replay</h1></div><div class="panel empty"><Icon n="replay" s={44} /><h2>No plays to replay yet</h2><p>Choose a game video in the film room. The app finds the plays and builds the 3D replays by itself.</p><a class="btn go big" href={href('film')}>Go to the film room</a></div></>;
-  const info = playInfo(proj, play), ok = info.mapped && info.players.length > 0, order = plays.includes(play) ? plays.indexOf(play) : 0, step = (d: number) => go('replay', { play: plays[order + d].id });
+  const info = playInfo(proj, play), ok = info.mapped && info.players.length > 0, order = plays.includes(play) ? plays.indexOf(play) : plays.filter((p) => turn(p) < turn(play) || (turn(p) === turn(play) && p.start < play.start)).length - 0.5, step = (d: number) => go('replay', { play: plays[d < 0 ? Math.ceil(order - 1) : Math.floor(order + 1)].id });
   return (
     <>
-      <div class="top"><div class="row" style="flex-wrap:nowrap;min-width:0"><button class="btn sq" aria-label="Previous play" title="Previous play" disabled={order < 1} onClick={() => step(-1)}><Icon n="left" /></button><button class="btn sq" aria-label="Next play" title="Next play" disabled={order >= plays.length - 1} onClick={() => step(1)}><Icon n="right" /></button>
+      <div class="top"><div class="row" style="flex-wrap:nowrap;min-width:0"><button class="btn sq" aria-label="Previous play" title="Previous play" disabled={order < 0.5} onClick={() => step(-1)}><Icon n="left" /></button><button class="btn sq" aria-label="Next play" title="Next play" disabled={order >= plays.length - 1 || !plays.length} onClick={() => step(1)}><Icon n="right" /></button>
         <div style="min-width:0;margin-left:6px"><h1>{playTitle(proj, play)}</h1><p class="muted small">{proj.games.find((g) => g.id === play.gameId)?.name} · {outcome(proj, info)} <Success i={info} /></p></div></div>
-        <div class="row"><select class="in" aria-label="Choose play" value={play.id} onChange={(e) => go('replay', { play: e.currentTarget.value })}>{proj.games.map((g) => { const l = proj.plays.filter((p) => p.gameId === g.id && (p === play || plays.includes(p))); return l.length > 0 && <optgroup key={g.id} label={g.name}>{l.map((p) => <option key={p.id} value={p.id}>{playTitle(proj, p)}</option>)}</optgroup>; })}</select>
+        <div class="row"><select class="in" aria-label="Choose play" value={play.id} onChange={(e) => go('replay', { play: e.currentTarget.value })}>{proj.games.map((g) => { const l = inOrder(proj.plays.filter((p) => p.gameId === g.id && (p === play || plays.includes(p)))); return l.length > 0 && <optgroup key={g.id} label={g.name}>{l.map((p) => <option key={p.id} value={p.id}>{playTitle(proj, p)}</option>)}</optgroup>; })}</select>
           <a class="btn" href={href('film', { game: play.gameId, play: play.id })}><Icon n="film" />Film room</a>
           {ok && <><button class={`btn ${both ? 'on' : ''}`} aria-pressed={both} title="Shows the real game video beside the replay (V)" onClick={swap}><Icon n="two" />Video side by side</button>{!both && <button class={`btn sq push2 ${facts ? 'on' : ''}`} aria-pressed={facts} aria-label="Details beside the field" title={facts ? 'Hide the details for a wider field' : 'Show the details beside the field'} onClick={() => { details = !facts; setFacts(details); }}><Icon n="panel" /></button>}</>}</div></div>
       {ok ? <Player key={play.id} proj={proj} info={info} focus={q.get('player') ?? undefined} both={both} swap={swap} facts={facts} />
@@ -46,7 +46,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
   const info = useMemo(() => (top ? whatIf(top, proj.field) : real), [top, real, proj.field]);
   const since = useMemo(() => { const o: Record<string, number> = {}; for (const c of steps) for (const id of Object.keys(c.moves)) o[id] ??= forkTime(c); return o; }, [steps]);
   const board = useMemo(() => { if (!top || !placing) return null; const o = new Map<string, Placed>(); for (const [id, l] of Object.entries(top.moves)) { const e = l[l.length - 1], b = l[Math.max(0, l.length - 5)], s = b === e ? at(top.base.players.find((p) => p.id === id)!.path, forkTime(top), 99)! : b; o.set(id, { ...e, heading: Math.atan2(e.y - s.y, e.x - s.x) }); } return o; }, [top, placing]);
-  const { play } = info, m = play.moments, from = Math.max(play.start, (m.snap ?? play.start) - 0.8);
+  const { play } = info, m = play.moments, from = Math.max(play.start, Math.min(play.end - 0.5, (m.snap ?? play.start) - 0.8));
   const [view, setView] = useState<'3d' | '2d'>('3d'), [cam, setCam] = useState<CamMode>('free'), [sel, setSel] = useState<string | undefined>(focus);
   const [t, setT] = useState(from), [on, setOn] = useState(false), [rate, setRate] = useState<Rate>('1'), [routes, setRoutes] = useState<RouteMode>('offence');
   const [space, setSpace] = useState(false), [again, setAgain] = useState(false), [big, setBig] = useState(false), [fail, setFail] = useState(''), [clip, setClip] = useState<'' | 'saving' | string>(''), [ready, setReady] = useState(false), [smooth, setSmooth] = useState(() => smoothLines());
@@ -97,7 +97,9 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
       const quiet = view === '3d' && n - told < 110; if (!quiet) told = n; show(next, quiet); raf = requestAnimationFrame(loop);
     };
     roll(); raf = requestAnimationFrame(loop); return () => { over = true; cancelAnimationFrame(raf); if (lead.current !== 'own') { lead.current = 'own'; source?.pause(); void follow(); } };
-  }, [on, rate, again, view, info, source]);
+  }, [on, rate, again, view, info, source, clip === 'saving']);
+  useEffect(() => { saving = clip === 'saving'; if (!clip || saving) return; const id = setTimeout(() => setClip(''), 5000); return () => clearTimeout(id); }, [clip]);
+  useEffect(() => () => { saving = false; }, []);
 
   const toggle = () => { setPlacing(false); if (!on && clock.current >= play.end - 0.02) seek(top ? forkTime(top) : from); setOn(!on); };
   const jump = (v: number) => { setPlacing(false); setOn(false); seek(v); };
@@ -121,6 +123,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
     if (top && clip !== 'saving' && (e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.('input:not([type=range]),select,textarea,dialog')) return;
     if (view === '3d' && cam === 'roam' && ROAM.includes(e.code)) { scene.current?.key(e.code, true); e.preventDefault(); return; }
+    if (clip === 'saving' && [' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); return; }
     const act = e.key === ' ' && !(e.target as HTMLElement).closest?.('button,a,summary') ? toggle : e.key === 'ArrowLeft' ? () => jump(Math.max(play.start, clock.current - 0.1)) : e.key === 'ArrowRight' ? () => jump(Math.min(play.end, clock.current + 0.1)) : e.key === 'b' && top && clip !== 'saving' ? back : e.key === 'f' ? grow : e.key === 'v' && clip !== 'saving' ? swap : e.key === 'Escape' && big ? grow : CAMS[Number(e.key) - 1] ? () => pickCam(CAMS[Number(e.key) - 1][0]) : null;
     if (act) { e.preventDefault(); act(); }
   };
@@ -177,7 +180,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
           <div class="run"><button class="btn play" onClick={toggle} disabled={clip === 'saving'} title={on ? 'Pause (space)' : 'Play (space)'}><PlayIcon on={on} s={24} /><span class="sr">{on ? 'Pause' : 'Play'}</span></button>
             <span class="time num" title="Seconds since the snap">{t - (m.snap ?? play.start) < 0 ? '−' : '+'}{Math.abs(t - (m.snap ?? play.start)).toFixed(1)} s</span>
             <div class="tl"><Moments list={marks.map((k) => ({ label: LABEL[k], t: m[k]!, k: (m[k]! - play.start) / span }))} now={t} off={clip === 'saving'} jump={jump} />{top && <i class="fork" style={`left:calc(8px + (100% - 16px) * ${(forkTime(steps[0]) - play.start) / span})`} />}
-              <input ref={bar} type="range" min={play.start} max={play.end} step="0.01" defaultValue={String(from)} style={`--p:${((clock.current - play.start) / span) * 100}%`} aria-label="Time in play" onInput={(e) => jump(Number(e.currentTarget.value))} /></div>
+              <input ref={bar} type="range" min={play.start} max={play.end} step="0.01" defaultValue={String(from)} style={`--p:${((clock.current - play.start) / span) * 100}%`} aria-label="Time in play" disabled={clip === 'saving'} onInput={(e) => jump(Number(e.currentTarget.value))} /></div>
             <select class="btn" aria-label="Speed" value={rate} onChange={(e) => setRate(e.currentTarget.value as Rate)}><option value="1">Normal speed</option><option value="auto">Slow key moments</option><option value="0.5">Half speed</option><option value="0.25">Slow motion</option></select>
             <button class={`btn sq ${again ? 'on' : ''}`} aria-pressed={again} aria-label="Repeat" title="Play again and again" onClick={() => setAgain(!again)}><Icon n="repeat" /></button></div>
           <div class="tools"><div class="cams" role="group" aria-label="Camera">{CAMS.map(([k, l, ic], i) => <button key={k} class={`btn ${view === '3d' && cam === k ? 'on' : ''} ${k === 'roam' ? 'mouse' : ''}`} aria-pressed={view === '3d' && cam === k} title={`${l} (${i + 1})`} onClick={() => pickCam(k)}><Icon n={ic} />{l}</button>)}<button class={`btn ${view === '2d' ? 'on' : ''}`} aria-pressed={view === '2d'} disabled={clip === 'saving'} title="Flat view from above" onClick={() => setView('2d')}><Icon n="flat" />2D</button></div>

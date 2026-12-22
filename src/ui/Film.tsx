@@ -95,16 +95,31 @@ export function OpenVideo({ game }: { game: Game }) {
   );
 }
 
+/** Is this moment part of the play? A key moment outside it would leave the replay without anything to show. */
+const within = (p: Play, t: number) => t >= p.start - 0.05 && t <= p.end + 0.05;
+function useWithin(source: Source, p: Play) { const [on, set] = useState(true); useEffect(() => { const l = () => set(within(p, source.time)); l(); return source.listen(l); }, [source, p.id, p.start, p.end]); return on; }
+/** Moments the play no longer reaches are dropped. */
+const trim = (p: Play) => { for (const [k] of MOMENTS) if (p.moments[k] !== undefined && !within(p, p.moments[k]!)) delete p.moments[k]; };
 function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game; playId?: string; at: string | null; startTab: Tab | null }) {
   const source = useSource(game.id, game.demo), busy = !!useJob(game.id)?.run;
   const plays = proj.plays.filter((p) => p.gameId === game.id).sort((a, b) => a.start - b.start);
   const play = plays.find((p) => p.id === playId);
   const [tab, setTab] = useState<Tab>(startTab ?? 'tag'), [sel, setSel] = useState<string | null>(null);
   const [pending, setPending] = useState<Pt | null>(null), [mode, setMode] = useState<'pick' | 'trace'>('pick'), [zoom, setZoom] = useState(1);
-  const [tool, setTool] = useState<Drawing['kind'] | null>(null), [draft, setDraft] = useState<Pt[] | null>(null), [mark, setMark] = useState<number | null>(null);
-  const select = (p?: Play) => { setSel(null); setPending(null); go('film', { game: game.id, play: p?.id }); if (p && source) { source.pause(); void source.seek(p.start); } };
+  const [tool, setTool] = useState<Drawing['kind'] | null>(null), [draft, setDraft] = useState<Pt[] | null>(null), [mark, setMark] = useState<number | null>(null), [whole, setWhole] = useState(!playId);
+  const select = (p?: Play) => { setSel(null); setPending(null); setMark(null); go('film', { game: game.id, play: p?.id }); if (p && source) { source.pause(); void source.seek(p.start); } };
 
   useEffect(() => { if (source && play) void source.seek(at ? Number(at) : play.start); }, [source, playId, at]);
+
+  useEffect(() => () => source?.pause(), [source]);
+  useEffect(() => setWhole(!play), [play?.id]);
+  // With a play chosen, the video stops where the play ends, and the play button starts it over. "Whole game" lets it run on.
+  const only = play && !whole && mark === null ? play : undefined;
+  useEffect(() => {
+    if (!source || !only) return; let inside = source.time < only.end - 0.02;
+    return source.listen(() => { const t = source.time; if (source.playing && inside && t >= only.end) { inside = false; source.pause(); void source.seek(only.end); } else if (t < only.end - 0.02) inside = true; else if (!source.playing) inside = false; });
+  }, [source, only?.id, only?.end]);
+  const toggle = () => { if (!source) return; if (source.playing) return source.pause(); if (only && Math.abs(source.time - only.end) < 0.06) void source.seek(only.start).then(() => source.play()); else source.play(); };
 
   const mapping = game.mappings.find((m) => m.id === play?.mappingId);
   const clickAt = (pt: Pt) => {
@@ -134,12 +149,12 @@ function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game;
     const key = (e: KeyboardEvent) => {
       if (!source || (e.target as Element).closest?.('input,select,textarea,dialog,a') || (e.key === ' ' && (e.target as Element).closest?.('button'))) return;
       const k = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); return undo(); }
+      if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); const id = undo(); if (id && id !== play?.id) select(plays.find((p) => p.id === id)); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (k === ' ') { e.preventDefault(); if (source.playing) source.pause(); else source.play(); }
+      if (k === ' ') { e.preventDefault(); toggle(); }
       else if (k === 'arrowleft' || k === 'arrowright') { e.preventDefault(); void step(source, (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 30 : 1)); }
       else if (k === '[') start(); else if (k === ']') finish();
-      else if (play && tab === 'tag') { const m = MOMENTS.find((q) => q[2] === k); if (m) editPlay(play.id, (p) => { p.moments[m[0]] = source.time; }); }
+      else if (play && tab === 'tag') { const m = MOMENTS.find((q) => q[2] === k); if (m && within(play, source.time)) editPlay(play.id, (p) => { p.moments[m[0]] = source.time; }); }
     };
     addEventListener('keydown', key); return () => removeEventListener('keydown', key);
   });
@@ -152,7 +167,7 @@ function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game;
       <div class="stack">
         <div class="stage" style={`--a:${source.aspect}`}>
           <Stage {...{ source, play, tab, sel, setSel, mode, pending, mapping, proj, zoom, tool, draft, setDraft, clickAt }} />
-          <Controls {...{ source, plays, play, select, zoom, setZoom, mark, start, finish }} />
+          <Controls {...{ source, plays, play, select, zoom, setZoom, mark, start, finish, cancel: () => setMark(null), whole, setWhole, toggle }} />
         </div>
         {!play && plays.length === 0 && !busy && <div class="note"><b>Cut the video into plays.</b> Press "Start of play" just before the snap and "End of play" after the flag pull. Shortcuts: <b>[</b> and <b>]</b>, space to play, arrow keys to step one frame.</div>}
         {!play && plays.length > 0 && !busy && <p class="small muted">Pick a play to tag it, name the players or watch it in 3D. To cut a new one, press "Start of play" just before the snap and "End of play" after the flag pull.</p>}
@@ -186,7 +201,7 @@ function PlayList({ proj, plays, select }: { proj: Project; plays: Play[]; selec
 /** The same plays in one row under the video, so the chosen play's panel keeps the full height. */
 function PlayStrip({ proj, plays, play, select }: { proj: Project; plays: Play[]; play: Play; select: (p?: Play) => void }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { const b = box.current!, c = b.querySelector<HTMLElement>('[aria-current=true]'); if (c) b.scrollLeft = c.offsetLeft - b.offsetLeft - (b.clientWidth - c.offsetWidth) / 2; }, [play.id, plays.length]);
+  useEffect(() => { const b = box.current!, c = b.querySelector<HTMLElement>('[aria-current=true]'); if (c) b.scrollLeft = c.offsetLeft - b.offsetLeft - (b.clientWidth - c.offsetWidth) / 2; }, [play.id]);
   return <div class="strip"><button class="btn all" onClick={() => select()}>All plays<span>{plays.length} in this game</span></button>
     <div class="cardsx" ref={box}>{plays.map((p) => { const i = playInfo(proj, p); return <button key={p.id} aria-current={p.id === play.id} onClick={() => select(p)}><Thumb proj={proj} info={i} /><span class="t"><b><span class="num">{playNumber(proj, p)}</span> {p.call || 'Unnamed'}</b><span class="small muted">{outcome(proj, i)}</span></span></button>; })}</div></div>;
 }
@@ -250,11 +265,10 @@ function Draw({ d, H }: { d: Drawing; H: number }) {
   return <path d={`M${a.x} ${a.y}L${b.x} ${b.y}M${w(0.5)}L${b.x} ${b.y}L${w(-0.5)}`} {...s} />;
 }
 
-function Controls({ source, plays, play, select, zoom, setZoom, mark, start, finish }: { source: Source; plays: Play[]; play?: Play; select: (p?: Play) => void; zoom: number; setZoom: (z: number) => void; mark: number | null; start: () => void; finish: () => void }) {
-  const t = useTime(source), [whole, setWhole] = useState(true), bar = useRef<HTMLDivElement>(null);
+function Controls({ source, plays, play, select, zoom, setZoom, mark, start, finish, cancel, whole, setWhole, toggle }: { cancel: () => void; whole: boolean; setWhole: (w: boolean) => void; toggle: () => void; source: Source; plays: Play[]; play?: Play; select: (p?: Play) => void; zoom: number; setZoom: (z: number) => void; mark: number | null; start: () => void; finish: () => void }) {
+  const t = useTime(source), bar = useRef<HTMLDivElement>(null);
   const a = play && !whole ? Math.max(0, play.start - 0.5) : 0, b = play && !whole ? Math.min(source.duration, play.end + 0.5) : source.duration, X = (v: number) => `${((v - a) / (b - a)) * 100}%`;
   const scrub = (e: PointerEvent) => { const r = bar.current!.getBoundingClientRect(); source.pause(); void source.seek(a + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (b - a)); };
-  useEffect(() => setWhole(!play), [play?.id]);
   return (
     <div class="ctrl">
       <div class="line" ref={bar} onPointerDown={(e) => { (e.currentTarget as Element).setPointerCapture(e.pointerId); scrub(e); }} onPointerMove={(e) => { if (e.buttons) scrub(e); }}>
@@ -265,15 +279,15 @@ function Controls({ source, plays, play, select, zoom, setZoom, mark, start, fin
       </div>
       <div class="row between">
         <div class="row">
-          <button class="btn play" onClick={() => (source.playing ? source.pause() : source.play())} title={source.playing ? 'Pause (space)' : 'Play (space)'}><PlayIcon on={source.playing} s={21} /><span class="sr">{source.playing ? 'Pause' : 'Play'}</span></button>
+          <button class="btn play" onClick={toggle} title={source.playing ? 'Pause (space)' : 'Play (space)'}><PlayIcon on={source.playing} s={21} /><span class="sr">{source.playing ? 'Pause' : 'Play'}</span></button>
           <button class="btn sq" onClick={() => step(source, -1)} aria-label="Back one frame" title="Back one frame (left arrow)"><Icon n="left" s={18} /></button><button class="btn sq" onClick={() => step(source, 1)} aria-label="Forward one frame" title="Forward one frame (right arrow)"><Icon n="right" s={18} /></button>
-          <select class="btn" aria-label="Speed" value={String(source.rate)} onChange={(e) => { source.rate = Number(e.currentTarget.value); }}>{[0.25, 0.5, 1, 2].map((r) => <option value={r} key={r}>{r === 1 ? 'Normal speed' : r < 1 ? `Slow ${r}×` : `Fast ${r}×`}</option>)}</select>
+          <select class="btn" aria-label="Speed" value={String(source.rate)} onChange={(e) => { source.rate = Number(e.currentTarget.value); e.currentTarget.blur(); }}>{[0.25, 0.5, 1, 2].map((r) => <option value={r} key={r}>{r === 1 ? 'Normal speed' : r < 1 ? `Slow ${r}×` : `Fast ${r}×`}</option>)}</select>
           <span class="num" style="min-width:58px">{clock(t)}</span>
         </div>
         <div class="row">
           {play && <button class="btn" onClick={() => setWhole(!whole)}>{whole ? 'Only this play' : 'Whole game'}</button>}
           <button class="btn" aria-label="Zoom picture" onClick={() => setZoom(zoom === 1 ? 1.8 : zoom < 2 ? 3 : 1)}>Picture {zoom}×</button>
-          {mark === null ? <button class="btn on" onClick={start}>Start of play</button> : <button class="btn on" onClick={finish} disabled={Math.abs(t - mark) < 0.8}>End of play</button>}
+          {mark === null ? <button class="btn on" onClick={start}>Start of play</button> : <><button class="btn" onClick={cancel}>Cancel</button><button class="btn on" onClick={finish} disabled={Math.abs(t - mark) < 0.8}>End of play</button></>}
         </div>
       </div>
     </div>
@@ -294,7 +308,7 @@ function Pick({ proj, side, value, onChange, label }: { proj: Project; side: Sid
 function TagStep({ proj, play, source, select }: { proj: Project; play: Play; source: Source; select: (p?: Play) => void }) {
   const set = (fn: (p: Play) => void) => editPlay(play.id, fn), num = (v: string) => (v === '' ? undefined : Number(v));
   const uniq = (k: 'formation' | 'call' | 'look') => [...new Set(proj.plays.map((p) => p[k]).filter(Boolean))], def: Side = play.offense === 'us' ? 'them' : 'us', run = play.result === 'run';
-  const info = playInfo(proj, play);
+  const info = playInfo(proj, play), inside = useWithin(source, play);
   return (
     <div class="stack">
       <div class="row between"><Seg label="Whose ball" value={play.offense} options={[['us', 'Our ball'], ['them', 'Their ball']]} onChange={(v) => set((p) => { if (p.offense === v) return; if (p.auto) flipPlay(p); else { p.offense = v; p.passerId = undefined; } p.targetId = p.pullerId = undefined; p.missedPullIds = []; })} />
@@ -303,8 +317,8 @@ function TagStep({ proj, play, source, select }: { proj: Project; play: Play; so
         <label class="f">Yards to go<input type="number" min="1" max="60" value={play.toGo ?? ''} onChange={(e) => { const v = num(e.currentTarget.value); set((p) => { p.toGo = v; }); }} /></label></div>
       <div class="grid2">{([['formation', 'Formation'], ['call', 'Play name']] as const).map(([k, l]) => <label class="f" key={k}>{l}<input list={`l-${k}`} value={play[k] ?? ''} onChange={(e) => { const v = e.currentTarget.value.trim() || undefined; set((p) => { p[k] = v; }); }} /><datalist id={`l-${k}`}>{uniq(k).map((v) => <option key={v} value={v} />)}</datalist></label>)}</div>
       <label class="f">What the defence showed<input list="l-look" placeholder="For example: One deep, Man, Blitz" value={play.look ?? ''} onChange={(e) => { const v = e.currentTarget.value.trim() || undefined; set((p) => { p.look = v; }); }} /><datalist id="l-look">{[...new Set([...uniq('look'), 'One deep', 'Two deep', 'No deep', 'Man', 'Blitz'])].map((v) => <option key={v} value={v} />)}</datalist></label>
-      <div class="stack" style="gap:6px"><b>Key moments</b><span class="small muted">Step to the exact frame, then press the button or its letter.</span>
-        <div class="grid2">{MOMENTS.map(([k, l, key]) => <div class="row" key={k} style="gap:4px;flex-wrap:nowrap"><button class={`btn sm ${play.moments[k] !== undefined ? 'on' : ''}`} style="flex:1" onClick={() => set((p) => { p.moments[k] = source.time; })}>{l} <span style="opacity:.7">({key.toUpperCase()})</span></button>
+      <div class="stack" style="gap:6px"><b>Key moments</b><span class="small muted">{inside ? 'Step to the exact frame, then press the button or its letter.' : 'The video is outside this play now. Go back into the play to mark a moment.'}</span>
+        <div class="grid2">{MOMENTS.map(([k, l, key]) => <div class="row" key={k} style="gap:4px;flex-wrap:nowrap"><button class={`btn sm ${play.moments[k] !== undefined ? 'on' : ''}`} style="flex:1" disabled={!inside} onClick={() => set((p) => { p.moments[k] = source.time; })}>{l} <span style="opacity:.7">({key.toUpperCase()})</span></button>
           {play.moments[k] !== undefined && <><button class="link small num" aria-label={`Go to ${l}`} onClick={() => source.seek(play.moments[k]!)}>{(play.moments[k]! - play.start).toFixed(1)}s</button><button class="link small" aria-label={`Clear ${l}`} onClick={() => set((p) => { delete p.moments[k]; })}>✕</button></>}</div>)}</div></div>
       <div class="grid2"><label class="f">Result<select value={play.result ?? ''} onChange={(e) => { const v = (e.currentTarget.value || undefined) as Result | undefined; set((p) => { p.result = v; }); }}><option value="">Not set</option>{Object.entries(RESULTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label class="f">Yards gained<input type="number" value={play.gain ?? ''} placeholder={info.gain !== undefined ? `About ${info.gain}` : ''} onChange={(e) => { const v = num(e.currentTarget.value); set((p) => { p.gain = v; }); }} /></label></div>
@@ -313,7 +327,7 @@ function TagStep({ proj, play, source, select }: { proj: Project; play: Play; so
       <Pick proj={proj} side={def} label="Flag pulled by" value={play.pullerId} onChange={(v) => set((p) => { p.pullerId = v; })} />
       <Pick proj={proj} side={def} label="Add a missed flag pull" value={undefined} onChange={(v) => v && set((p) => { p.missedPullIds = [...(p.missedPullIds ?? []), v]; })} />
       {!!play.missedPullIds?.length && <div class="row">{play.missedPullIds.map((id, i) => <button class="chip" key={i} onClick={() => set((p) => { p.missedPullIds!.splice(i, 1); })}>{who(proj, id)?.name ?? 'Unknown'} missed ✕</button>)}</div>}
-      <details><summary>Change where this play starts or ends</summary><div class="row" style="margin-top:8px"><button class="btn sm" onClick={() => source.time < play.end - 0.8 && set((p) => { p.start = source.time; })}>Start here</button><button class="btn sm" onClick={() => source.time > play.start + 0.8 && set((p) => { p.end = source.time; })}>End here</button>
+      <details><summary>Change where this play starts or ends</summary><div class="row" style="margin-top:8px"><button class="btn sm" onClick={() => source.time < play.end - 0.8 && set((p) => { p.start = source.time; trim(p); })}>Start here</button><button class="btn sm" onClick={() => source.time > play.start + 0.8 && set((p) => { p.end = source.time; trim(p); })}>End here</button>
         <button class="btn sm risk" onClick={() => { if (confirm('Delete this play with its tags and tracks?')) { edit((p) => { p.plays = p.plays.filter((q) => q.id !== play.id); }); select(); } }}>Delete play</button></div></details>
     </div>
   );
@@ -414,6 +428,7 @@ function TrackStep({ proj, game, play, source, mapping, sel, setSel, mode, setMo
   );
 }
 
+function Now({ source }: { source: Source }) { return <>{clock(useTime(source))}</>; }
 function NotesStep({ proj, play, source, tool, setTool }: { proj: Project; play: Play; source: Source; tool: Drawing['kind'] | null; setTool: (t: Drawing['kind'] | null) => void }) {
   const [text, setText] = useState(''), [player, setPlayer] = useState<string | undefined>();
   const side = proj.players.filter((p) => p.side === 'us');
@@ -421,7 +436,7 @@ function NotesStep({ proj, play, source, tool, setTool }: { proj: Project; play:
     <div class="stack l">
       <div class="stack"><h3>Draw on this frame</h3><div class="row">{([['arrow', 'Arrow'], ['circle', 'Circle'], ['free', 'Pen']] as const).map(([k, l]) => <button key={k} class={`btn ${tool === k ? 'on' : ''}`} onClick={() => { source.pause(); setTool(tool === k ? null : k); }}>{l}</button>)}{play.drawings.length > 0 && <button class="link" onClick={() => editPlay(play.id, (p) => { p.drawings.pop(); })}>Remove last</button>}</div><span class="small muted">Drag on the picture. Drawings show for about a second around this moment.</span></div>
       <form class="stack" onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; const c = { id: uid(), t: source.time, text: text.trim(), playerId: player, still: still(source) }; editPlay(play.id, (p) => { p.comments.push(c); }); setText(''); }}>
-        <h3>Leave a comment at {clock(source.time)}</h3>
+        <h3>Leave a comment at <Now source={source} /></h3>
         <label class="f">For<select value={player ?? ''} onChange={(e) => setPlayer(e.currentTarget.value || undefined)}><option value="">The whole team</option>{side.map((p) => <option key={p.id} value={p.id}>{p.number ? `#${p.number} ` : ''}{p.name}</option>)}</select></label>
         <label class="f">Comment<textarea rows={3} value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder="What went well, or what to try next time" /></label>
         <button class="btn go" disabled={!text.trim()}>Save comment</button><span class="small muted">A still picture of this moment is saved with it and appears in the player's report.</span></form>

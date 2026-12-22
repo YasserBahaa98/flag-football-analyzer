@@ -16,6 +16,8 @@ export function App() {
   const proj = useStore(), { page, q } = useRoute(), [ready, setReady] = useState(false), demo = proj.id === 'demo';
   useEffect(() => { openProject(lastOpen() ?? 'team').finally(() => setReady(true)); }, []);
   useEffect(() => { document.title = `${NAV.find((n) => n[0] === page)?.[1] ?? 'Home'} · Flag Football Analyzer`; window.scrollTo(0, 0); }, [page]);
+  // A clicked button keeps the focus, and then space would press it again instead of playing the video.
+  useEffect(() => { const l = (e: MouseEvent) => { const a = document.activeElement; if (e.detail && a instanceof HTMLButtonElement && !a.closest('dialog')) a.blur(); }; addEventListener('click', l); return () => removeEventListener('click', l); }, []);
   if (!ready) return null;
   const save = getSaveState();
   const body = { home: <Home />, film: <Film q={q} />, replay: <Replay q={q} />, players: <Players q={q} />, team: <Team q={q} />, practice: <Practice />, share: <Share q={q} /> }[page] ?? <Home />;

@@ -5,14 +5,14 @@ import type { Engine } from '../detect/worker';
 export type Work = { time: number; pictures: number; looks: number; wait: number; draw: number; ai: number; maths: number };
 export type RunLog = {
   kind: 'flag-football-analyzer log'; version: 1; day: string; browser: string; cores: number; memory?: number; isolated: boolean;
-  video: { width: number; height: number; seconds: number }; reader: string; engine: Engine | null; began: number; ready: number; total: number;
+  video: { width: number; height: number; seconds: number }; reader: string; helpers: number; engine: Engine | null; began: number; ready: number; total: number;
   step: number; hz: number; search: Work; build: Work; beats: (number | null)[][]; windows: { start: number; end: number }[];
   results: { start: number; end: number; snap?: number; players?: number; doubts?: string[]; why?: string }[]; hidden: boolean; error?: string;
 };
 const work = (): Work => ({ time: 0, pictures: 0, looks: 0, wait: 0, draw: 0, ai: 0, maths: 0 });
 export function newLog([width, height]: [number, number], seconds: number): RunLog {
   const n = navigator as Navigator & { deviceMemory?: number };
-  return { kind: 'flag-football-analyzer log', version: 1, day: new Date().toISOString().slice(0, 10), browser: n.userAgent, cores: n.hardwareConcurrency, memory: n.deviceMemory, isolated: globalThis.crossOriginIsolated, video: { width, height, seconds }, reader: '', engine: null, began: performance.now(), ready: 0, total: 0, step: 0, hz: 0, search: work(), build: work(), beats: [], windows: [], results: [], hidden: false };
+  return { kind: 'flag-football-analyzer log', version: 1, day: new Date().toISOString().slice(0, 10), browser: n.userAgent, cores: n.hardwareConcurrency, memory: n.deviceMemory, isolated: globalThis.crossOriginIsolated, video: { width, height, seconds }, reader: '', helpers: 0, engine: null, began: performance.now(), ready: 0, total: 0, step: 0, hz: 0, search: work(), build: work(), beats: [], windows: [], results: [], hidden: false };
 }
 /** Did the AI see players at all? In a flag football video there are usually ten or more people in the picture. */
 export const crowd = (l: RunLog) => { const n = l.beats.map((b) => b[2] ?? 0).sort((a, b) => a - b); return n.length ? n[n.length >> 1] : 0; };
@@ -24,7 +24,7 @@ export function lines(l: RunLog): [string, string][] {
   return [
     ['Whole run', `${sec(l.total)} s for ${Math.round(l.video.seconds)} s of video`],
     ['AI runs on', e ? (e.engine === 'gpu' ? `graphics card${e.card ? ` (${e.card})` : ''}, ${e.ms.toFixed(0)} ms per look` : `processor (${e.copies > 1 ? `${e.copies} at once, ` : ''}${e.threads} of ${l.cores} cores${e.copies > 1 ? ' each' : ''}), ${e.ms.toFixed(0)} ms per look`) : 'not started'],
-    ['Reading the video', l.reader], ['Getting ready', `${sec(l.ready)} s`], ['Looking for plays', part(l.search)], ['Building replays', part(l.build)],
+    ['Maths runs on', `${l.helpers} ${l.helpers === 1 ? 'core' : 'cores'}`], ['Reading the video', l.reader], ['Getting ready', `${sec(l.ready)} s`], ['Looking for plays', part(l.search)], ['Building replays', part(l.build)],
     ['People in the picture', `${crowd(l)} most of the time`], ['Found', `${l.windows.length} stretches, ${l.results.filter((r) => !r.why).length} replays`],
   ];
 }

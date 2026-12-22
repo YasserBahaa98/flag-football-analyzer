@@ -2,22 +2,22 @@
 // The heavy maths runs here so the page stays usable while a video is being worked through.
 import type { Gray } from '../core/camera';
 import type { Field } from '../core/types';
-import { pyramid, type Pyramid } from './flow';
+import { pyramid } from './flow';
 import { Shot, type Outcome } from './make';
 import type { Seen } from './people';
 import { stir, type Beat } from './plays';
 
 export type AutoAsk =
-  | { type: 'beat'; t: number; dt: number; a: Gray; b: Gray; people: Seen[] }
+  | { type: 'beat'; t: number; dt: number; a: Gray; b: Gray; /** The second picture of the look before, to notice a cut. */ before?: Gray; people: Seen[] }
   | { type: 'begin'; aspect: number }
   | { type: 'frame'; t: number; small: Gray; big?: Gray; people: Seen[] }
   | { type: 'finish'; size: number; field: Field; trust: boolean };
 export type AutoReply = { type: 'beat'; beat: Beat; ms: number } | { type: 'ok'; ms: number } | { type: 'made'; out: Outcome; ms: number } | { type: 'error'; message: string };
 
-let shot: Shot | null = null, before: Pyramid | undefined;
+let shot: Shot | null = null;
 type Raw = { type: 'beat'; beat: Beat } | { type: 'ok' } | { type: 'made'; out: Outcome } | { type: 'error'; message: string };
 const work = (q: AutoAsk): Raw => {
-  if (q.type === 'beat') { const a = pyramid(q.a, 5), b = pyramid(q.b, 5), beat = { t: q.t, ...stir(a, b, q.dt, q.people, before) }; before = b; return { type: 'beat', beat }; }
+  if (q.type === 'beat') { return { type: 'beat', beat: { t: q.t, ...stir(pyramid(q.a, 5), pyramid(q.b, 5), q.dt, q.people, q.before && pyramid(q.before, 5)) } }; }
   if (q.type === 'begin') { shot = new Shot(q.aspect); return { type: 'ok' }; }
   if (!shot) return { type: 'error', message: 'Nothing to work on' };
   if (q.type === 'frame') { shot.add(q.t, q.small, q.people, q.big); return { type: 'ok' }; }

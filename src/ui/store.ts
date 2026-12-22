@@ -44,8 +44,8 @@ export async function flush() {
 }
 function touched() { saveState = 'saving'; clearTimeout(timer); timer = window.setTimeout(flush, 500); notify(); }
 
-/** Change anything in the project. */
-export function edit(fn: (p: Project) => void) { fn(project); invalidate(); touched(); }
+/** Change anything in the project. `recount` is only left out when no existing play changes: a replay on screen then stays as it is. */
+export function edit(fn: (p: Project) => void, recount = true) { fn(project); if (recount) invalidate(); touched(); }
 
 /** Change one play; can be undone. */
 export function editPlay(id: string, fn: (p: Play) => void) {
@@ -56,11 +56,12 @@ export function editPlay(id: string, fn: (p: Play) => void) {
   fn(play); invalidate(play); touched();
 }
 export const canUndo = () => undoStack.some((u) => u.project === project.id);
-export function undo() {
+/** Takes back the last change and says which play it was on, so that play can be shown. */
+export function undo(): string | undefined {
   const last = undoStack.pop();
   if (!last || last.project !== project.id) return;
   const i = project.plays.findIndex((p) => p.id === last.play.id);
-  if (i >= 0) { project.plays[i] = last.play; invalidate(); touched(); }
+  if (i >= 0) { project.plays[i] = last.play; invalidate(); touched(); return last.play.id; }
 }
 
 export async function openProject(id: 'team' | 'demo') {

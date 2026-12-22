@@ -13,6 +13,8 @@ export const MODEL_URLS: ModelUrls = { cpu: local ?? `${HUB}model_quantized.onnx
 
 type Hand = { w: Worker; busy: number };
 let hands: Hand[] = [], engine: Engine | null = null, starting: Promise<void> | null = null, next = 1;
+/** After a failure on the graphics card, only the usual way of running is used. */
+let careful = false;
 type Wait = { ok: (r: Extract<WorkerReply, { type: 'people' }>) => void; no: (e: Error) => void };
 const waits = new Map<number, Wait>(), hears = new Set<(p: Progress) => void>();
 export const getEngine = () => engine;
@@ -33,34 +35,36 @@ function hire(helper: boolean): Promise<Engine> {
       if (data.type === 'progress') { if (!helper) hears.forEach((h) => h({ stage: 'model', done: data.loaded, total: data.total })); }
       else if (data.type === 'ready') { const { type, ...e } = data; up = true; waits.delete(key); if (helper) { if (!hands.length) return w.terminate(); hands.push(hand); } ok(e); }
       else if (data.type === 'error' && data.id === undefined) fail(new Error(data.message));
-      else { const q = waits.get(data.id!); waits.delete(data.id!); if (data.type === 'error') q?.no(new Error(data.message)); else q?.ok(data); }
+      // An engine that failed once is not used again. The next look starts a new one.
+      else if (data.type === 'error') { careful = true; drop(new Error(data.message)); }
+      else { const q = waits.get(data.id); waits.delete(data.id); q?.ok(data); }
     };
-    w.postMessage({ type: 'load', modelUrls: MODEL_URLS, forceCpu: helper } satisfies WorkerRequest);
+    w.postMessage({ type: 'load', modelUrls: MODEL_URLS, forceCpu: helper, plain: careful } satisfies WorkerRequest);
   });
 }
 
-/** Loads the AI once. Stopping while it loads, or while it looks at a picture, shuts it down. */
+/** Loads the AI once; everyone who asks shares it. Stopping while it loads shuts it down, unless someone else is waiting for it too. */
 export async function ready(signal: AbortSignal, onProgress: (p: Progress) => void): Promise<void> {
   if (signal.aborted) throw stopped(); if (hands.length && engine) return;
   hears.add(onProgress);
   starting ??= (async () => {
-    const e = await hire(false);
+    const e = await hire(false).catch((e: Error) => { if (careful || e.name === 'AbortError') throw e; careful = true; return hire(false); });
     // The second one uses the file the first one has just stored. Without it, the first one still does all the work.
     if (e.copies > 1) await hire(true).catch(() => { e.copies = 1; }); if (!hands.length) throw stopped();
     engine = e;
   })();
-  const quit = () => drop(stopped()); signal.addEventListener('abort', quit, { once: true });
-  try { await starting; } finally { signal.removeEventListener('abort', quit); hears.delete(onProgress); }
+  let quit!: () => void; const gone = new Promise<never>((_, no) => { quit = () => { if (hears.size <= 1) drop(stopped()); no(stopped()); }; }); gone.catch(() => undefined); signal.addEventListener('abort', quit, { once: true });
+  try { await Promise.race([starting, gone]); } finally { signal.removeEventListener('abort', quit); hears.delete(onProgress); }
 }
 
-/** People in some 512 x 512 pictures, in fractions of each picture. Several calls may wait at once. */
+/** People in some 512 x 512 pictures, in fractions of each picture. Several calls may wait at once. Stopping gives up only this call: another game may be using the same AI. */
 export async function lookAt(pictures: ArrayBuffer[], signal: AbortSignal): Promise<{ people: Person[][]; ms: number }> {
-  if (!hands.length || signal.aborted) throw stopped();
+  if (!hands.length || !engine || signal.aborted) throw stopped();
   // The graphics card takes the pictures together; side by side, each AI takes one at a time.
-  const parts = hands.length > 1 ? pictures.map((p) => [p]) : [pictures], quit = () => drop(stopped()); signal.addEventListener('abort', quit, { once: true });
+  const parts = hands.length > 1 ? pictures.map((p) => [p]) : [pictures], mine: number[] = [], quit = () => mine.forEach((id) => { const q = waits.get(id); waits.delete(id); q?.no(stopped()); }); signal.addEventListener('abort', quit, { once: true });
   try {
     const out = await Promise.all(parts.map((part) => new Promise<Extract<WorkerReply, { type: 'people' }>>((ok, no) => {
-      const id = next++, hand = hands.reduce((a, b) => (b.busy < a.busy ? b : a)); hand.busy += part.length;
+      const id = next++, hand = hands.reduce((a, b) => (b.busy < a.busy ? b : a)); hand.busy += part.length; mine.push(id);
       waits.set(id, { ok: (r) => { hand.busy -= part.length; ok(r); }, no: (e) => { hand.busy -= part.length; no(e); } }); hand.w.postMessage({ type: 'detect', id, pictures: part, threshold: 0.2 } satisfies WorkerRequest, part);
     })));
     return { people: out.flatMap((r) => r.people), ms: out.reduce((a, r) => a + r.ms, 0) };
