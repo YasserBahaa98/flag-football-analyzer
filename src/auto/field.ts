@@ -3,7 +3,8 @@
 import { levelFrom, TALL, toGround, toPicture, type Level, type Person } from './ground';
 import type { Segment } from './lines';
 import { polish } from './polish';
-import { mul, solveN, tilt, replay, type Link, type Pose } from './view';
+import { mul, solveN, tilt, replay, type Link, type M3, type Pose } from './view';
+import { size } from './size';
 
 export type Frame = { pose: Pose; people: Person[]; lines: Segment[] };
 export type Paint = {
@@ -21,27 +22,52 @@ export function slant(s: Segment, pose: Pose, H: number, angle: number, aspect: 
   const far = Math.hypot(g.x, g.y); if (far > 110) return 1; const k = far * 0.02, q = toPicture({ x: g.x + Math.cos(angle) * k, y: g.y + Math.sin(angle) * k }, 0, pose, H, aspect); if (!q) return 1;
   const ux = (q.x - m.x) * aspect, uy = q.y - m.y, vx = (s.b.x - s.a.x) * aspect, vy = s.b.y - s.a.y, l = Math.hypot(ux, uy); return l < 1e-9 ? 1 : ((ux * vy - uy * vx) / l) / 2;
 }
-const tilted = (p: Pose, pitch: number, roll: number): Pose => ({ ...p, r: mul(tilt(pitch, roll), p.r) });
+const tilted = (p: Pose, by: M3): Pose => ({ ...p, r: mul(by, p.r) });
 
 type Fit = { p: number[]; cost: number; share: number };
 export function alignLines(use: { s: Segment; pose: Pose }[], lev: Level, aspect: number): Fit | null {
   const total = use.reduce((a, q) => a + q.s.len, 0); if (use.length < 6 || total < 1.2) return null;
-  const one = (p: number[], q: (typeof use)[0]) => { const pose = tilted(q.pose, p[0], p[1]), a = slant(q.s, pose, lev.height, p[2], aspect), b = slant(q.s, pose, lev.height, p[2] + Math.PI / 2, aspect); return Math.abs(a) < Math.abs(b) ? a : b; };
-  const cost = (p: number[], sig: number) => { let c = 0; for (const q of use) { const e = one(p, q) / sig; c += q.s.len * (1 - 1 / (1 + e * e)); } return c / total + 0.6 * ((p[0] - lev.pitch) / 0.12) ** 2 * 0.05 + ((p[1] - lev.roll) / 0.06) ** 2 * 0.03; };
-  let best: Fit | null = null;
-  for (let a = 0; a < 90; a += 3) for (const dp of [-0.06, -0.03, 0, 0.03, 0.06]) { const p = [lev.pitch + dp, lev.roll, (a * Math.PI) / 180], c = cost(p, SIG * 4); if (!best || c < best.cost) best = { p, cost: c, share: 0 }; }
-  let { p } = best!;
+  const n = use.length, H = lev.height, had = Float64Array.from(use.flatMap(({ s, pose }) => { const x = (s.a.x + s.b.x) / 2, y = (s.a.y + s.b.y) / 2; return [...pose.r, x, y, ((x - 0.5) * aspect) / pose.f, (0.5 - y) / pose.f, pose.f, (s.b.x - s.a.x) * aspect, s.b.y - s.a.y, s.len]; }));
+  // For one tilt: where the middle of each piece meets the ground, 2% of how far away that is (-1 when it does not), and the camera's turn. The direction of the lines is not needed for this, so it is worked out once per tilt.
+  type Aim = Float64Array; const spare = (): Aim => new Float64Array(n * 12);
+  const aim = (into: Aim, p: number[]): Aim => {
+    const [a0, a1, a2, a3, a4, a5, a6, a7, a8] = tilt(p[0], p[1]);
+    for (let i = 0, o = 0, q = 0; i < n; i++, o += 17, q += 12) {
+      const b0 = had[o], b1 = had[o + 1], b2 = had[o + 2], b3 = had[o + 3], b4 = had[o + 4], b5 = had[o + 5], b6 = had[o + 6], b7 = had[o + 7], b8 = had[o + 8], x = had[o + 11], y = had[o + 12];
+      const r0 = a0 * b0 + a1 * b3 + a2 * b6, r1 = a0 * b1 + a1 * b4 + a2 * b7, r2 = a0 * b2 + a1 * b5 + a2 * b8, r3 = a3 * b0 + a4 * b3 + a5 * b6, r4 = a3 * b1 + a4 * b4 + a5 * b7, r5 = a3 * b2 + a4 * b5 + a5 * b8, r6 = a6 * b0 + a7 * b3 + a8 * b6, r7 = a6 * b1 + a7 * b4 + a8 * b7, r8 = a6 * b2 + a7 * b5 + a8 * b8;
+      const down = r3 * x + r4 * y + r5; into[q + 2] = -1; if (!(down < -1e-3)) continue; const gx = (-(r0 * x + r1 * y + r2) * H) / down, gy = (-(r6 * x + r7 * y + r8) * H) / down, far = size(gx, gy); if (far > 110) continue;
+      into[q] = gx; into[q + 1] = gy; into[q + 2] = far * 0.02; into[q + 3] = r0; into[q + 4] = r1; into[q + 5] = r2; into[q + 6] = r3; into[q + 7] = r4; into[q + 8] = r5; into[q + 9] = r6; into[q + 10] = r7; into[q + 11] = r8;
+    }
+    return into;
+  };
+  /** The same as `slant`, for piece `i` and the direction (c, s). */
+  const lean = (v: Aim, i: number, c: number, s: number): number => {
+    const q = i * 12, o = i * 17, k = v[q + 2]; if (k < 0) return 1; const x = v[q] + c * k, y = v[q + 1] + s * k, d = v[q + 5] * x + v[q + 8] * -H + v[q + 11] * y; if (!(d > 1e-3)) return 1; const f = had[o + 13];
+    const ux = (0.5 + (((v[q + 3] * x + v[q + 6] * -H + v[q + 9] * y) / d) * f) / aspect - had[o + 9]) * aspect, uy = 0.5 - ((v[q + 4] * x + v[q + 7] * -H + v[q + 10] * y) / d) * f - had[o + 10], l = size(ux, uy); return l < 1e-9 ? 1 : ((ux * had[o + 15] - uy * had[o + 14]) / l) / 2;
+  };
+  /** How far each piece is from the nearer of the two directions at right angles. */
+  const ways = (angle: number) => [Math.cos(angle), Math.sin(angle), Math.cos(angle + Math.PI / 2), Math.sin(angle + Math.PI / 2)];
+  const one = (v: Aim, i: number, w: number[]) => { const a = lean(v, i, w[0], w[1]), b = lean(v, i, w[2], w[3]); return Math.abs(a) < Math.abs(b) ? a : b; };
+  /** Stops early once it is sure to be above `most`, and then gives Infinity. */
+  const cost = (p: number[], v: Aim, sig: number, most: number) => { const w = ways(p[2]), more = 0.6 * ((p[0] - lev.pitch) / 0.12) ** 2 * 0.05, side = ((p[1] - lev.roll) / 0.06) ** 2 * 0.03; let c = 0; for (let i = 0; i < n; i++) { const e = one(v, i, w) / sig; c += had[i * 17 + 16] * (1 - 1 / (1 + e * e)); if ((i & 15) === 15 && c / total + more + side > most) return Infinity; } return c / total + more + side; };
+  let best: Fit | null = null; const tips = [-0.06, -0.03, 0, 0.03, 0.06].map((dp) => { const p = [lev.pitch + dp, lev.roll, 0]; return { p, v: aim(spare(), p) }; });
+  for (let a = 0; a < 90; a += 3) for (const t of tips) { const p = [t.p[0], t.p[1], (a * Math.PI) / 180], c = cost(p, t.v, SIG * 4, best ? best.cost : Infinity); if (!best || c < best.cost) best = { p, cost: c, share: 0 }; }
+  let { p } = best!, [now, next, up, over] = tips.map((t) => t.v); aim(now, p); const J = [0, 0, 0], eps = 1e-5;
   for (const sig of [SIG * 4, SIG * 2, SIG]) {
-    let c0 = cost(p, sig), lam = 1e-3;
+    let c0 = cost(p, now, sig, Infinity), lam = 1e-3, A0: number[][] | null = null, g = [0, 0, 0];
     for (let it = 0; it < 25; it++) {
-      const A = [[1e-9, 0, 0], [0, 1e-9, 0], [0, 0, 1e-9]], g = [0, 0, 0], eps = 1e-5;
-      for (const q of use) { const e = one(p, q); if (Math.abs(e) > sig * 6) continue; const w = q.s.len / (1 + (e / sig) ** 2) ** 2 / sig ** 2 / total, J = [0, 1, 2].map((i) => { const s = [...p]; s[i] += eps; return (one(s, q) - e) / eps; }); for (let a = 0; a < 3; a++) { g[a] -= w * J[a] * e; for (let b = 0; b < 3; b++) A[a][b] += w * J[a] * J[b]; } }
-      const k1 = 0.03 / 0.0144, k2 = 0.03 / 0.0036; A[0][0] += k1; g[0] -= k1 * (p[0] - lev.pitch); A[1][1] += k2; g[1] -= k2 * (p[1] - lev.roll); for (let a = 0; a < 3; a++) A[a][a] *= 1 + lam;
-      const s = solveN(A, g); if (!s) break; const n = p.map((v, i) => v + s[i]), c = cost(n, sig); if (c < c0) { const d = c0 - c; c0 = c; p = n; lam /= 4; if (d < 1e-7) break; } else { lam = Math.max(lam * 6, 1e-4); if (lam > 1e5) break; }
+      // After a step that did not help, only the step size changes, so the sums are still good.
+      if (!A0) {
+        A0 = [[1e-9, 0, 0], [0, 1e-9, 0], [0, 0, 1e-9]]; g = [0, 0, 0]; const w0 = ways(p[2]), w1 = ways(p[2] + eps); aim(up, [p[0] + eps, p[1]]); aim(over, [p[0], p[1] + eps]);
+        for (let i = 0; i < n; i++) { const e = one(now, i, w0); if (Math.abs(e) > sig * 6) continue; const w = had[i * 17 + 16] / (1 + (e / sig) ** 2) ** 2 / sig ** 2 / total; J[0] = (one(up, i, w0) - e) / eps; J[1] = (one(over, i, w0) - e) / eps; J[2] = (one(now, i, w1) - e) / eps; for (let a = 0; a < 3; a++) { g[a] -= w * J[a] * e; for (let b = 0; b < 3; b++) A0[a][b] += w * J[a] * J[b]; } }
+        const k1 = 0.03 / 0.0144, k2 = 0.03 / 0.0036; A0[0][0] += k1; g[0] -= k1 * (p[0] - lev.pitch); A0[1][1] += k2; g[1] -= k2 * (p[1] - lev.roll);
+      }
+      const A = A0.map((r) => [...r]); for (let a = 0; a < 3; a++) A[a][a] *= 1 + lam;
+      const s = solveN(A, g); if (!s) break; const to = p.map((v, i) => v + s[i]), c = cost(to, aim(next, to), sig, c0); if (c < c0) { const d = c0 - c; c0 = c; p = to; [now, next] = [next, now]; A0 = null; lam /= 4; if (d < 1e-7) break; } else { lam = Math.max(lam * 6, 1e-4); if (lam > 1e5) break; }
     }
   }
-  const good = use.filter((q) => Math.abs(one(p, q)) < SIG * 2).reduce((a, q) => a + q.s.len, 0) / total;
-  return { p, cost: cost(p, SIG), share: good };
+  const w = ways(p[2]), good = use.filter((_, i) => Math.abs(one(now, i, w)) < SIG * 2).reduce((a, q) => a + q.s.len, 0) / total;
+  return { p, cost: cost(p, now, SIG, Infinity), share: good };
 }
 
 /** Looks for a 5-yard grid in one set of lines. `at` are distances along the normal, in roughly-right yards. */
@@ -57,9 +83,9 @@ export function findGrid(at: { d: number; w: number }[], reach = 0.22): { scale:
 type Set = { d: number; w: number; dir: number }[];
 /** Distance of each painted line from the camera's foot, for one of the two directions. */
 function offsets(all: { s: Segment; pose: Pose }[], p: number[], k: number, H: number, aspect: number): Set {
-  const dir = p[2] + (k * Math.PI) / 2, nx = -Math.sin(dir), ny = Math.cos(dir);
+  const dir = p[2] + (k * Math.PI) / 2, nx = -Math.sin(dir), ny = Math.cos(dir), by = tilt(p[0], p[1]);
   return all.flatMap((q) => {
-    const pose = tilted(q.pose, p[0], p[1]), u = toGround(q.s.a, pose, H, aspect), v = toGround(q.s.b, pose, H, aspect); if (!u || !v || Math.abs(slant(q.s, pose, H, dir, aspect)) > SIG * 3) return [];
+    const pose = tilted(q.pose, by), u = toGround(q.s.a, pose, H, aspect), v = toGround(q.s.b, pose, H, aspect); if (!u || !v || Math.abs(slant(q.s, pose, H, dir, aspect)) > SIG * 3) return [];
     const du = u.x * nx + u.y * ny, dv = v.x * nx + v.y * ny; return Math.abs(du - dv) < 0.1 * Math.hypot(u.x - v.x, u.y - v.y) ? [{ d: (du + dv) / 2, w: Math.min(q.s.len, 0.5), dir }] : [];
   });
 }
@@ -69,8 +95,8 @@ export function solveShot(frames: Frame[], links: Link[], aspect: number, tol: n
   const looked = frames.filter((f) => f.lines.length).length, painted = frames.reduce((n, f) => n + f.lines.filter((s) => s.len > 0.4).length, 0) >= looked * 1.2;
   const base = frames.map((f) => f.pose), long = opt.noLines || !painted ? [] : frames.flatMap((f, i) => f.lines.filter((s) => s.len > 0.2).map((s) => ({ s, i }))), every = Math.max(1, long.length / 220), pickd = long.filter((_, n) => Math.floor(n / every) !== Math.floor((n - 1) / every));
   const tryLens = (f0: number) => {
-    const rp = replay(base, links, f0, tol), fr = frames.map((f, i) => ({ ...f, pose: rp.poses[i] })).filter((f) => f.pose.ok), lev = levelFrom(fr, aspect); if (!lev) return null;
-    const all = pickd.filter((q) => rp.poses[q.i].ok).map((q) => ({ s: q.s, pose: rp.poses[q.i] })).filter((q) => { const p = tilted(q.pose, lev.pitch, lev.roll); return [q.s.a, q.s.b].every((e) => { const g = toGround(e, p, lev.height * 1.1, aspect); return g && Math.hypot(g.x, g.y) < 100; }); });
+    const rp = replay(base, links, f0, tol), fr = frames.map((f, i) => ({ ...f, pose: rp.poses[i] })).filter((f) => f.pose.ok), lev = levelFrom(fr, aspect); if (!lev) return null; const by = tilt(lev.pitch, lev.roll);
+    const all = pickd.filter((q) => rp.poses[q.i].ok).map((q) => ({ s: q.s, pose: rp.poses[q.i] })).filter((q) => { const p = tilted(q.pose, by); return [q.s.a, q.s.b].every((e) => { const g = toGround(e, p, lev.height * 1.1, aspect); return g && Math.hypot(g.x, g.y) < 100; }); });
     let fit = alignLines(all, lev, aspect); if (fit && fit.share < 0.4) fit = null;
     let held = lev, grid: { across: 0 | 1; g: NonNullable<ReturnType<typeof findGrid>> } | null = null;
     if (fit) { held = levelFrom(fr, aspect, { pitch: fit.p[0], roll: fit.p[1] }) ?? lev; for (const k of [0, 1] as const) { const g = findGrid(offsets(all, fit.p, k, held.height * (opt.tall ?? 1), aspect)); if (g && (!grid || g.match * g.lines.length > grid.g.match * grid.g.lines.length)) grid = { across: k, g }; } }
@@ -83,7 +109,7 @@ export function solveShot(frames: Frame[], links: Link[], aspect: number, tol: n
   if (opt.f0) look(opt.f0); else { for (const f of [0.75, 0.95, 1.2, 1.5, 1.9, 2.4, 3.1, 4, 5]) look(f); for (const w of [0.12, 0.055, 0.025]) { const c = (best as Got | null)?.f0; if (!c) break; look(c * (1 - w)); look(c * (1 + w)); } }
   const b = best as Got | null; if (!b) return null;
   const finish = (c: Got): Solved & { score: number } => {
-    let height = c.lev.height * (opt.tall ?? 1), paint: Paint | undefined, poses = c.rp.poses.map((p) => tilted(p, c.lev.pitch, c.lev.roll)), score = 0;
+    const by = tilt(c.lev.pitch, c.lev.roll); let height = c.lev.height * (opt.tall ?? 1), paint: Paint | undefined, poses = c.rp.poses.map((p) => tilted(p, by)), score = 0;
     if (c.fit) paint = { angle: c.fit.p[2], share: c.fit.share, count: c.all.length };
     if (paint && c.grid) {
       const { g, across } = c.grid, turned = (across * Math.PI) / 2, done = polish(poses, frames.map((f) => f.lines), { angle: paint.angle + turned, offset: g.offset, height: height * g.scale }, aspect);

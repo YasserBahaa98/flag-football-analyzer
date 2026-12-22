@@ -2,23 +2,50 @@
 import type { Gray } from '../core/camera';
 import type { Pt } from '../core/types';
 import { corners, follow, type Pyramid, type Rect } from './flow';
+import { size } from './size';
 import { fitTurn, swing, turn } from './view';
 
 /** `link` is the share of background details that can still be found since the look before: near 1 for a steady camera, near 0 after a cut. */
 export type Beat = { t: number; run: number; people: number; cut: boolean; link?: number };
+/** Working space that is used again for every person, so no memory has to be cleaned up afterwards. */
+const space: Float64Array[] = Array.from({ length: 8 }, () => new Float64Array(0));
+const room = (i: number, n: number) => (space[i].length < n ? (space[i] = new Float64Array(n + (n >> 2))) : space[i]);
 /** How far a person's chest moved, in pixels, beyond the background's own movement (gx, gy). The whole chest is matched at once:
- *  following a few spots on a shirt loses them in a sprint, which is exactly when it matters. */
+ *  following a few spots on a shirt loses them in a sprint, which is exactly when it matters.
+ *  Every place in reach counts, but most are ruled out without a full comparison: from sums over small tiles we know the most that
+ *  a place could possibly score, and only places that could still beat the best one so far are compared pixel by pixel. */
 function shift(a: Gray, b: Gray, p: Rect, gx: number, gy: number): number | null {
   const h = p.h * a.h, k = Math.max(1, Math.round(h / 60)), x0 = Math.round((p.x + p.w * 0.25) * a.w), y0 = Math.round((p.y + p.h * 0.14) * a.h), nx = Math.floor((p.w * 0.5 * a.w) / k), ny = Math.floor((h * 0.34) / k), n = nx * ny;
   if (n < 30 || x0 < 0 || y0 < 0 || x0 + nx * k >= a.w || y0 + ny * k >= a.h) return null;
-  const T = new Float32Array(n); let mean = 0; for (let j = 0, q = 0; j < ny; j++) for (let i = 0; i < nx; i++, q++) mean += T[q] = a.d[(y0 + j * k) * a.w + x0 + i * k]; mean /= n; let var0 = 0; for (let q = 0; q < n; q++) { T[q] -= mean; var0 += T[q] * T[q]; } if (var0 / n < 30) return null;
-  const rx = Math.ceil((h * 0.7) / k), ry = Math.ceil((h * 0.3) / k); let best = -1, far = 0;
-  for (let v = -ry; v <= ry; v++) for (let u = -rx; u <= rx; u++) {
-    const X = Math.round(x0 + gx + u * k), Y = Math.round(y0 + gy + v * k); if (X < 0 || Y < 0 || X + nx * k >= b.w || Y + ny * k >= b.h) continue;
-    let s = 0, ss = 0, st = 0; for (let j = 0, q = 0; j < ny; j++) for (let i = 0, o = (Y + j * k) * b.w + X; i < nx; i++, q++, o += k) { const e = b.d[o]; s += e; ss += e * e; st += e * T[q]; }
-    const d = Math.hypot(u, v) * k, like = st / Math.sqrt(var0 * Math.max(1, ss - (s * s) / n)) - (d / h) * 0.12; if (like > best) { best = like; far = d; }
+  const T = room(0, n); let mean = 0; for (let j = 0, q = 0; j < ny; j++) for (let i = 0, o = (y0 + j * k) * a.w + x0; i < nx; i++, q++, o += k) mean += T[q] = a.d[o]; mean /= n; let var0 = 0; for (let q = 0; q < n; q++) { const v = T[q] = Math.fround(T[q] - mean); var0 += v * v; } if (var0 / n < 30) return null;
+  const rx = Math.ceil((h * 0.7) / k), ry = Math.ceil((h * 0.3) / k), X0 = Math.round(x0 + gx), Y0 = Math.round(y0 + gy);
+  const u0 = Math.max(-rx, Math.ceil(-X0 / k)), u1 = Math.min(rx, Math.ceil((b.w - X0) / k) - nx - 1), v0 = Math.max(-ry, Math.ceil(-Y0 / k)), v1 = Math.min(ry, Math.ceil((b.h - Y0) / k) - ny - 1), nu = u1 - u0 + 1, nv = v1 - v0 + 1; if (!(nu > 0 && nv > 0)) return null;
+  // The part of the picture in reach, one pixel in every k, with running totals so that any block can be summed at once.
+  const gw = nu + nx - 1, gh = nv + ny - 1, W = gw + 1, full = W * (gh + 1), grid = room(1, gw * gh), sums = room(2, full), squares = room(3, full); sums.fill(0, 0, W); squares.fill(0, 0, W); const Bd = b.d;
+  for (let y = 0, q = 0; y < gh; y++) { let s = 0, ss = 0, t = (y + 1) * W; sums[t] = squares[t] = 0; for (let x = 0, o = (Y0 + (v0 + y) * k) * b.w + X0 + u0 * k; x < gw; x++, o += k) { const e = Bd[o]; grid[q++] = e; s += e; ss += e * e; t++; sums[t] = sums[t - W] + s; squares[t] = squares[t - W] + ss; } }
+  // Tiles over the chest: their mean and spread in the first picture, and for every place in the second one.
+  let bw = 3, bh = 3; for (const q of [4, 5]) { if (nx % q <= nx % bw && nx >= q) bw = q; if (ny % q <= ny % bh && ny >= q) bh = q; }
+  const cols = Math.floor(nx / bw), rows = Math.floor(ny / bh), m = bw * bh, tiles = cols * rows, rest = n - tiles * m, cw = cols * bw, ch = rows * bh, mw = gw - bw + 1, mh = gh - bh + 1, tm = new Float64Array(tiles), ts = new Float64Array(tiles); let rm = 0, rs = 0;
+  for (let j = 0, t = 0; j < rows; j++) for (let i = 0; i < cols; i++, t++) { let s = 0, ss = 0; for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const e = T[(j * bh + y) * nx + i * bw + x]; s += e; ss += e * e; } tm[t] = s / m; ts[t] = Math.sqrt(Math.max(0, ss - (s * s) / m)); }
+  if (rest) { let s = 0, ss = 0; for (let y = 0, q = 0; y < ny; y++) for (let x = 0; x < nx; x++, q++) if (x >= cw || y >= ch) { s += T[q]; ss += T[q] * T[q]; } rm = s / rest; rs = Math.sqrt(Math.max(0, ss - (s * s) / rest)); }
+  const means = room(4, mw * mh), spreads = room(5, mw * mh), im = 1 / m;
+  for (let y = 0, q = 0; y < mh; y++) for (let x = 0, t = y * W, o = t + bh * W; x < mw; x++, t++, o++) { const s = sums[o + bw] - sums[o] - sums[t + bw] + sums[t], v = squares[o + bw] - squares[o] - squares[t + bw] + squares[t] - s * s * im; means[q] = s; spreads[q++] = v > 0 ? Math.sqrt(v) : 0; }
+  const limits = room(6, nu * nv); let top = -1, first = -1;
+  for (let v = 0, c = 0; v < nv; v++) for (let u = 0; u < nu; u++, c++) {
+    const t = v * W + u, o = t + ny * W, s = sums[o + nx] - sums[o] - sums[t + nx] + sums[t], ss = squares[o + nx] - squares[o] - squares[t + nx] + squares[t]; let most = 0;
+    for (let j = 0, q = 0, z = v * mw + u; j < rows; j++, z += bh * mw) for (let i = 0, g = z; i < cols; i++, q++, g += bw) most += means[g] * tm[q] + spreads[g] * ts[q];
+    if (rest) { const r = t + ch * W, es = s - (sums[r + cw] - sums[r] - sums[t + cw] + sums[t]), ess = ss - (squares[r + cw] - squares[r] - squares[t + cw] + squares[t]), ev = ess - (es * es) / rest; most += es * rm + (ev > 0 ? Math.sqrt(ev) : 0) * rs; }
+    const lim = most / Math.sqrt(var0 * Math.max(1, ss - (s * s) / n)) - ((size(u + u0, v + v0) * k) / h) * 0.12 + 1e-9; limits[c] = lim; if (lim > top) { top = lim; first = c; }
   }
-  return best > 0.5 ? far : null;
+  // A match below 0.5 is no match. The most promising place goes first, since a high score early on rules out more of the others.
+  let best = 0.5, at = -1, far: number | null = null;
+  for (let r = -1, all = nu * nv; r < all; r++) {
+    const c = r < 0 ? first : r; if (c < 0 || limits[c] < best || (c === first && r >= 0)) continue;
+    const u = c % nu, v = (c - u) / nu, t = v * W + u, o = t + ny * W, s = sums[o + nx] - sums[o] - sums[t + nx] + sums[t], ss = squares[o + nx] - squares[o] - squares[t + nx] + squares[t];
+    let st = 0; for (let j = 0, q = 0; j < ny; j++) for (let i = 0, g = (v + j) * gw + u; i < nx; i++, q++, g++) st += grid[g] * T[q];
+    const d = size(u + u0, v + v0) * k, like = st / Math.sqrt(var0 * Math.max(1, ss - (s * s) / n)) - (d / h) * 0.12; if (like > best || (like === best && at >= 0 && c < at)) { best = like; far = d; at = c; }
+  }
+  return far;
 }
 const middle = (w: number, h: number) => (p: Pt): Pt => ({ x: (p.x - w / 2) / h, y: (h / 2 - p.y) / h });
 function link(a: Pyramid, b: Pyramid): number {
@@ -39,10 +66,12 @@ export function stir(A2: Pyramid, B2: Pyramid, dt: number, people: Rect[], befor
   const fit = fitTurn(A, B, f0, undefined, 1.2 / h); if (!fit || fit.share < 0.25) return { run: NaN, people: people.length, cut, link: joined };
   // The turn is not exact everywhere, so each person is compared with the background details nearest to them.
   const rest = A.map((p, i) => { const d = turn(fit.r, [p.x / f0, p.y / f0, 1]); return { p, x: B[i].x - (d[0] / d[2]) * f0 * fit.zoom, y: B[i].y - (d[1] / d[2]) * f0 * fit.zoom }; }).filter((q) => Math.hypot(q.x, q.y) < 4 / h), med = (v: number[]) => v.sort((x, y) => x - y)[v.length >> 1] ?? 0;
-  let run = 0;
+  let run = 0; const near = new Float64Array(9), who = new Int32Array(9);
   for (const b0 of people) {
     if (b0.h < 0.035 || b0.h > 0.6) continue;
-    const at = c({ x: (b0.x + b0.w / 2) * w, y: (b0.y + b0.h / 2) * h }), d = turn(fit.r, [at.x / f0, at.y / f0, 1]), gx = (d[0] / d[2]) * f0 * fit.zoom - at.x, gy = (d[1] / d[2]) * f0 * fit.zoom - at.y, near = [...rest].sort((p, q) => Math.hypot(p.p.x - at.x, p.p.y - at.y) - Math.hypot(q.p.x - at.x, q.p.y - at.y)).slice(0, 9), bx = gx + med(near.map((q) => q.x)), by = gy + med(near.map((q) => q.y));
+    const at = c({ x: (b0.x + b0.w / 2) * w, y: (b0.y + b0.h / 2) * h }), d = turn(fit.r, [at.x / f0, at.y / f0, 1]), gx = (d[0] / d[2]) * f0 * fit.zoom - at.x, gy = (d[1] / d[2]) * f0 * fit.zoom - at.y; let n = 0;
+    for (let i = 0; i < rest.length; i++) { const far = size(rest[i].p.x - at.x, rest[i].p.y - at.y); if (n === 9 && !(far < near[8])) continue; let q = n < 9 ? n++ : 8; for (; q > 0 && near[q - 1] > far; q--) { near[q] = near[q - 1]; who[q] = who[q - 1]; } near[q] = far; who[q] = i; }
+    const close = Array.from(who.subarray(0, n), (i) => rest[i]), bx = gx + med(close.map((q) => q.x)), by = gy + med(close.map((q) => q.y));
     const m = shift(A2[0], B2[0], b0, bx * H, -by * H); if (m === null) continue;
     run += Math.max(0, Math.min(1, (m / (b0.h * H) / dt - 0.7) / 0.9));
   }
