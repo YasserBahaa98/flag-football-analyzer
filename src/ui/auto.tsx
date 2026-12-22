@@ -95,7 +95,7 @@ export function AutoBar({ proj, game, source }: { proj: Project; game: Game; sou
   );
 }
 
-const DOUBT: Record<Doubt, string> = {
+export const DOUBT: Record<Doubt, string> = {
   snap: 'The exact moment of the snap. If it is off, step to the right frame and press Snap.',
   passer: 'Who took the snap. Choose the passer under Tag, or click them in the replay and press "Took the snap".',
   teams: 'Who is on which team. The shirts looked alike, so players were split by where they lined up.',

@@ -3,6 +3,7 @@ import { fieldMap, wellSpread } from '../src/core/homography';
 import { nameRoute } from '../src/core/routes';
 import { assign, Tracker, twoTeams, type Det } from '../src/core/tracker';
 import { cameraShift, MOVED, type Gray } from '../src/core/camera';
+import { smooth } from '../src/core/motion';
 import { demoGames, demoField, DEMO_CAMS, camFor } from '../src/demo/demo';
 import { project } from '../src/demo/camera';
 import { rng } from '../src/demo/sim';
@@ -84,5 +85,13 @@ describe('camera check', () => {
   it('ignores a still camera and reports a moved one', () => {
     expect(cameraShift(view(20, 20), view(20, 20)).shift).toBeLessThan(MOVED);
     expect(cameraShift(view(20, 20), view(25, 20)).shift).toBeCloseTo(5 / 240, 3);
+  });
+});
+
+describe('speed at the ends of a path', () => {
+  it('does not turn a shaky first or last moment into a sprint', () => {
+    let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5; let worst = 0;
+    for (let n = 0; n < 40; n++) { const l = smooth(Array.from({ length: 24 }, (_, i) => ({ t: i / 8, x: (5 * i) / 8 + 0.5 * r(), y: 0.5 * r() }))); worst = Math.max(worst, Math.abs(l[0].speed - 5), Math.abs(l[l.length - 1].speed - 5)); }
+    expect(worst).toBeLessThan(3);
   });
 });

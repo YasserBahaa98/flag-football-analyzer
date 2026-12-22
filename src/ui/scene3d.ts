@@ -156,7 +156,8 @@ export class Scene3D {
   private wire(info: PlayInfo) {
     this.info = info; const { play } = info, dir = play.dir, f = this.field, m = this.marks(), snap = m.snap ?? play.start;
     const watch = (p: PlayerInPlay) => (t: number, s: Pt): Pt | null => {
-      const down = { x: s.x + dir * 15, y: s.y };
+      // Straight ahead, towards the other team. It counts whenever nobody knows where the ball is.
+      const down = { x: s.x + (p.side === play.offense ? dir : -dir) * 15, y: s.y };
       if (p.side === play.offense) {
         if (t < snap) return down;
         if (p.id === play.passerId) { if (m.throw !== undefined && t > m.throw - 0.7 && t < m.throw + 0.6) { const g = info.players.find((q) => q.id === play.targetId), e = g && at(g.path, m.catch ?? m.throw + 0.9, 1); if (e) return e; } return down; }
@@ -166,8 +167,10 @@ export class Scene3D {
     };
     for (const a of this.actors) {
       const p = info.players.find((q) => q.id === a.p.id); if (!p) continue; a.p = p; const offence = p.side === play.offense;
-      // Defenders keep their eyes on the ball and backpedal until they have to run.
-      a.steps = gait(p.path, watch(p), (t) => (!offence && t < (m.throw ?? m.catch ?? snap + 1) ? [3.2, 5.6] : p.id === play.passerId ? [3.5, 5.5] : [0.8, 2.2]));
+      // Defenders keep their eyes on the ball and backpedal until they have to run: until the pass is thrown, or bit by bit from one to
+      // three seconds after the snap when no pass was marked. A fixed moment would make all of them turn around at once.
+      const thrown = m.throw ?? m.catch, end = (t: number) => (thrown !== undefined ? +(t >= thrown) : clamp((t - snap - 1) / 2));
+      a.steps = gait(p.path, watch(p), (t) => { const k = end(t); return !offence ? [mix(3.2, 0.8, k), mix(5.6, 2.2, k)] : p.id === play.passerId ? [3.5, 5.5] : [0.8, 2.2]; });
     }
     this.empty(this.air); this.flight = null; this.airPath(snap); this.dirty = true;
   }
@@ -273,7 +276,7 @@ export class Scene3D {
       for (let i = -4; i <= 4; i++) { const b = ballAt(info, clamp(t + i * 0.07, p.start, p.end), f), q = b && this.spot(b, Math.max(0.9, b.z)); look.add(q && b!.by !== sel.id && q.distanceTo(s) > 2 ? q.sub(s).setLength(10).add(s) : new T.Vector3(s.x + ahead, 1, s.z * 0.8)); n++; }
       return { pos: s.setY(1.86), look: look.divideScalar(n), up, fov: this.fov(72) };
     }
-    const q = smooth(p.passerId, 0.5) ?? new T.Vector3(los - dir * 6, 0, 0); return { pos: new T.Vector3(q.x - dir * 6, 3.7, q.z * 0.9), look: new T.Vector3(los + dir * 12, 0.2, q.z * 0.35 + c.z * 0.25), up, fov: this.fov(46) };
+    const q = smooth(p.passerId, 0.5) ?? new T.Vector3(los - dir * 6, 0, 0); return { pos: new T.Vector3(q.x - dir * 6, 3.7, q.z * 0.9), look: new T.Vector3(dir * Math.max((los + dir * 12) * dir, q.x * dir + 10), 0.2, q.z * 0.35 + c.z * 0.25), up, fov: this.fov(46) };
   }
 
   private poseAll(t: number) {

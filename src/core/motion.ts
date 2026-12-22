@@ -25,12 +25,12 @@ export function smooth(points: { t: number; x: number; y: number }[], step = 0.1
     let h = base;
     let near = p.filter((q) => Math.abs(q.t - t) < h);
     while (near.length < Math.min(4, p.length) && h < 4) { h *= 1.3; near = p.filter((q) => Math.abs(q.t - t) < h); }
-    out.push(fitAt(near, t, h) ?? linearAt(p, t));
+    out.push(fitAt(near, t, h, gap < 0.3) ?? linearAt(p, t));
   }
   return out;
 }
 
-function fitAt(near: { t: number; x: number; y: number }[], t: number, h: number): Sample | null {
+function fitAt(near: { t: number; x: number; y: number }[], t: number, h: number, dense: boolean): Sample | null {
   if (near.length < 4) return null;
   const s = new Array(5).fill(0), bx = [0, 0, 0], by = [0, 0, 0];
   for (const q of near) {
@@ -41,7 +41,12 @@ function fitAt(near: { t: number; x: number; y: number }[], t: number, h: number
   const a = [[s[0], s[1], s[2]], [s[1], s[2], s[3]], [s[2], s[3], s[4]]];
   const cx = solve(a, bx), cy = solve(a, by);
   if (!cx || !cy) return null;
-  return { t, x: cx[0], y: cy[0], vx: cx[1], vy: cy[1], speed: Math.hypot(cx[1], cy[1]) };
+  // At the ends of a path all points lie on one side, and there the slope of a parabola is mostly guesswork: people seemed to
+  // sprint at 18 yards a second in their first or last moment. The slope of a straight line takes over there. Places stay as they are.
+  // Hand clicks are half a second apart, and a straight line over so long a time would be worse.
+  const lean = s[1] / s[0], one = !dense ? 0 : Math.min(1, Math.max(0, (Math.abs(lean) / h - 0.06) / 0.14)), wide = s[2] - s[1] * lean;
+  const slope = (c: number[], b: number[]) => (one > 0 && wide > 1e-9 ? c[1] + ((b[1] - b[0] * lean) / wide - c[1]) * one : c[1]), vx = slope(cx, bx), vy = slope(cy, by);
+  return { t, x: cx[0], y: cy[0], vx, vy, speed: Math.hypot(vx, vy) };
 }
 
 function linearAt(p: { t: number; x: number; y: number }[], t: number): Sample {
