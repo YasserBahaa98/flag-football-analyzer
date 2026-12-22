@@ -5,8 +5,8 @@ import { poseAt, viewMap } from '../src/core/view';
 import { Shot, type Made } from '../src/auto/make';
 import { cutJumps } from '../src/auto/people';
 import { pyramid } from '../src/auto/flow';
-import { findPlays, stir } from '../src/auto/plays';
-import { onePerPerson, pad, toPlay } from '../src/auto/run';
+import { findPlays, shotStarts, stir } from '../src/auto/plays';
+import { samePlay, onePerPerson, pad, toPlay } from '../src/auto/run';
 import { at, smooth } from '../src/core/motion';
 import { ASPECT, boxes, draw, END, ground, people, rng, SNAP, type World } from './world';
 
@@ -97,4 +97,18 @@ describe('plays the app makes by itself', () => {
   it('keeps one box when both halves of the picture show the same person', () => {
     const b = { x: 0.48, y: 0.5, w: 0.03, h: 0.1, score: 0.8 }; expect(onePerPerson([b, { ...b, x: 0.482, score: 0.6 }, { ...b, x: 0.55 }]).length).toBe(2);
   });
+});
+
+it('edited highlights: a shot that starts just before the snap is a play, and a fade does not hide the others', () => {
+  // Shots of 9 seconds. The snap comes 0 to 1 second after the cut, and one soft fade looks like a crowd sprinting.
+  const beats = Array.from({ length: 108 }, (_, i) => { const t = i / 2, at = t % 9, k = Math.floor(t / 9), snap = k % 3 ? 1 : 0; return { t, run: i === 53 ? 34 : at >= snap && at < 6 ? 4.5 : 0.3, people: 20, cut: false, link: at === 0 && i ? 0.1 : at < 2 ? 0.8 : at < 6 ? 0.3 : 0.5 }; });
+  expect(shotStarts(beats).map((i) => beats[i].t)).toEqual([0, 9, 18, 27, 36, 45]);
+  const l = pad(findPlays(beats), 54); expect(l.length).toBeGreaterThanOrEqual(5);
+  for (const k of [1, 2, 3, 4, 5]) { const w = l.find((p) => p.start >= k * 9 && p.start <= k * 9 + 1)!; expect(w).toBeDefined(); expect(w.end).toBeLessThanOrEqual(k * 9 + 9); expect(w.end).toBeGreaterThan(k * 9 + 5); }
+  // A fast swing of the camera also loses the background, but settles slowly: still one shot.
+  expect(shotStarts(beats.slice(0, 18).map((b, i) => ({ ...b, link: [6, 7, 8].includes(i) ? 0.1 : i === 9 ? 0.25 : i === 10 ? 0.4 : 0.5 })))).toEqual([0]);
+});
+
+it('a snap in the middle of another play is not a new play', () => {
+  const a = { snap: 259.1, end: 265.4, doubts: ['teams' as const] }; expect(samePlay(a, { snap: 262.5 })).toBe(true); expect(samePlay(a, { snap: 269.5 })).toBe(false); expect(samePlay({ ...a, doubts: ['snap'] }, { snap: 262.5 })).toBe(false);
 });

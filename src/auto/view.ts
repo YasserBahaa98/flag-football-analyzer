@@ -80,7 +80,7 @@ export function fitTurn(from: Pt[], to: Pt[], f0: number, start?: { r: M3; zoom:
 
 /** Follows the camera through a run of frames. Each frame is compared with an older key frame too, so errors do not pile up. */
 /** Roughly how far the whole picture shifted, in pixels of the sharpest level. */
-function swing(a: Pyramid, b: Pyramid): Pt | null {
+export function swing(a: Pyramid, b: Pyramid): Pt | null {
   const l = Math.min(3, a.length - 1), A = a[l], B = b[l], k = 2 ** l, mx = Math.floor(A.w * 0.45), my = Math.floor(A.h * 0.35); let best = 1e9, at: Pt | null = null;
   for (let v = -my; v <= my; v++) for (let u = -mx; u <= mx; u++) {
     const x0 = Math.max(0, -u), x1 = Math.min(A.w, A.w - u), y0 = Math.max(0, -v), y1 = Math.min(A.h, A.h - v); let s = 0, n = 0, m = 0;

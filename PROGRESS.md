@@ -14,7 +14,7 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Speed and graphics card repair:** see DECISIONS.md. A speed report after each run. Games are named after their video file, with a date only if the file name holds one, and both can be changed.
 
-Checked: 65 unit tests, 41 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
+Checked: 67 unit tests, 41 browser checks from opening a video to a player report, the automatic run in the built app on two real clips, AI run in the built app on one real play, and the built app on a plain web host in a subfolder.
 
 ## Not tested
 Smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, graphics card mode since its repair, HEVC video, full-length game files, yards on a real measured field, real coaches using it.

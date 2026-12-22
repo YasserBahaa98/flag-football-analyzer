@@ -23,10 +23,13 @@ export function onePerPerson(all: Seen[]): Seen[] {
   return keep;
 }
 
-/** Adds room before the snap and after the pull. The lead-in may overlap the stretch before: without people standing still first, a snap cannot be recognised. */
-export function pad(found: Window[], duration: number): Window[] {
-  return found.map((p, i) => ({ start: Math.max(0, p.start - 3), end: Math.min(duration, p.end + 1.5, found[i + 1]?.start ?? duration) })).filter((p) => p.end - p.start >= 3);
+/** Adds room before the snap and after the pull. The lead-in may overlap the stretch before: without people standing still first, a snap cannot be recognised. It never reaches into another shot. */
+export function pad(found: (Window & { from?: number; to?: number })[], duration: number): Window[] {
+  return found.map((p, i) => ({ start: Math.max(0, p.from ?? 0, p.start - 3), end: Math.min(duration, p.to ?? duration, p.end + 1.5, found[i + 1]?.start ?? duration) })).filter((p) => p.end - p.start >= 3);
 }
+
+/** Running that picks up again in the middle of a play can look like a new snap. A real one only comes after the play before is over. */
+export const samePlay = (a: Pick<Made, 'snap' | 'end' | 'doubts'>, b: Pick<Made, 'snap'>) => !a.doubts.includes('snap') && b.snap > a.snap && b.snap < a.end - 0.7;
 
 export function toPlay(m: Made, game: Game): Play {
   // Shirts seen before in this game say which side is which; otherwise the first team seen is taken as ours until told.
@@ -106,7 +109,7 @@ export class AutoRun {
   /** Follows everyone through each stretch. The next stretch is already on its way while the last one is being worked out. */
   private async build(windows: Window[], shape: Shape, trust: boolean): Promise<{ made: number; skipped: Skipped[] }> {
     const { source: s, onStep } = this.o, w = this.log.build, hz = getEngine()?.engine === 'gpu' ? 12 : 8, plan = windows.flatMap((p, k) => Array.from({ length: Math.ceil((p.end - p.start) * hz) }, (_, i) => ({ k, i, t: p.start + i / hz }))), began = performance.now(), busy: Promise<void>[] = [], skipped: Skipped[] = [];
-    const first = new Map<number, number>(); plan.forEach((q, n) => { if (!first.has(q.t)) first.set(q.t, n); }); let last: Promise<unknown> = Promise.resolve(), n = 0, done = 0, made = 0; this.log.hz = hz;
+    const first = new Map<number, number>(); plan.forEach((q, n) => { if (!first.has(q.t)) first.set(q.t, n); }); let last: Promise<unknown> = Promise.resolve(), n = 0, done = 0, made = 0, prior: Made | null = null; this.log.hz = hz;
     for await (const f of this.pictures(plan.map(({ t, i }, n) => ({ t, small: true, big: i % 3 === 0, ai: !this.known.has(t) && first.get(t) === n })), shape)) {
       const q = plan[n++], end = plan[n]?.k !== q.k, seen = this.people(f, w), before = last; this.took(f, w);
       const job = (async () => {
@@ -114,7 +117,8 @@ export class AutoRun {
         const r = await this.ask({ type: 'frame', t: q.t, small: f.small!, big: f.big, people: who }, f.big ? [f.small!.d.buffer, f.big.d.buffer] : [f.small!.d.buffer]); if ('ms' in r) w.maths += r.ms; done++;
         onStep({ stage: 'play', done, total: plan.length, play: q.k + 1, plays: windows.length, left: ((performance.now() - began) / done) * (plan.length - done) / 1000 }); if (!end) return;
         const e = await this.ask({ type: 'finish', size: this.o.size, field: this.o.field, trust }), p = windows[q.k]; if (e.type !== 'made') return; w.maths += e.ms;
-        if ('made' in e.out) { const m = e.out.made; made++; this.log.results.push({ ...p, snap: m.snap, players: m.tracks.length, doubts: m.doubts }); await this.o.onPlay(m); } else { skipped.push({ ...p, why: e.out.why }); this.log.results.push({ ...p, why: e.out.why }); }
+        if ('made' in e.out && prior && samePlay(prior, e.out.made)) this.log.results.push({ ...p, snap: e.out.made.snap, why: 'same play' });
+        else if ('made' in e.out) { const m = prior = e.out.made; made++; this.log.results.push({ ...p, snap: m.snap, players: m.tracks.length, doubts: m.doubts }); await this.o.onPlay(m); } else { skipped.push({ ...p, why: e.out.why }); this.log.results.push({ ...p, why: e.out.why }); }
       })();
       job.catch(() => undefined); last = job; busy.push(job); if (busy.length >= BUSY) await busy.shift();
     }

@@ -2,9 +2,10 @@
 import type { Gray } from '../core/camera';
 import type { Pt } from '../core/types';
 import { corners, follow, type Pyramid, type Rect } from './flow';
-import { fitTurn, turn } from './view';
+import { fitTurn, swing, turn } from './view';
 
-export type Beat = { t: number; run: number; people: number; cut: boolean };
+/** `link` is the share of background details that can still be found since the look before: near 1 for a steady camera, near 0 after a cut. */
+export type Beat = { t: number; run: number; people: number; cut: boolean; link?: number };
 /** How far a person's chest moved, in pixels, beyond the background's own movement (gx, gy). The whole chest is matched at once:
  *  following a few spots on a shirt loses them in a sprint, which is exactly when it matters. */
 function shift(a: Gray, b: Gray, p: Rect, gx: number, gy: number): number | null {
@@ -19,14 +20,23 @@ function shift(a: Gray, b: Gray, p: Rect, gx: number, gy: number): number | null
   }
   return best > 0.5 ? far : null;
 }
+const middle = (w: number, h: number) => (p: Pt): Pt => ({ x: (p.x - w / 2) / h, y: (h / 2 - p.y) / h });
+function link(a: Pyramid, b: Pyramid): number {
+  const { w, h } = a[0], c = middle(w, h), pts = corners(a[0], []), share = (jump?: Pt) => {
+    const to = follow(a, b, pts, jump && pts.map((p) => ({ x: p.x + jump.x, y: p.y + jump.y }))), A: Pt[] = [], B: Pt[] = []; to.forEach((q, i) => { if (q) { A.push(c(pts[i])); B.push(c(q)); } });
+    return (fitTurn(A, B, 1.5, undefined, 1.5 / h)?.kept ?? 0) / Math.max(1, pts.length);
+  }, near = share(); if (near > 0.35) return near;
+  // Perhaps the camera only swung too far to follow; tiny copies of both pictures show roughly how far.
+  const far = swing(a, b); return far ? Math.max(near, share(far)) : near;
+}
 /** How many people are running, from two pictures a moment apart. Each person's movement is compared with
  *  the background and with their own size, so a turning or zooming camera does not count. */
 export function stir(A2: Pyramid, B2: Pyramid, dt: number, people: Rect[], before?: Pyramid): Omit<Beat, 't'> {
   // The sharpest level is for people, who may be small; the background is followed one level down.
-  const a = A2.slice(1), b = B2.slice(1), { w, h } = a[0], H = A2[0].h, c = (p: Pt): Pt => ({ x: (p.x - w / 2) / h, y: (h / 2 - p.y) / h }), f0 = 1.5;
+  const a = A2.slice(1), b = B2.slice(1), { w, h } = a[0], H = A2[0].h, c = middle(w, h), f0 = 1.5, joined = before && link(before.slice(1), a);
   let cut = false; if (before) { let d = 0; const x = before[before.length - 1], y = a[a.length - 1]; for (let i = 0; i < x.d.length; i++) d += Math.abs(x.d[i] - y.d[i]); cut = d / x.d.length > 38; }
   const pts = corners(a[0], people), to = follow(a, b, pts), A: Pt[] = [], B: Pt[] = []; to.forEach((q, i) => { if (q) { A.push(c(pts[i])); B.push(c(q)); } });
-  const fit = fitTurn(A, B, f0, undefined, 1.2 / h); if (!fit || fit.share < 0.25) return { run: NaN, people: people.length, cut };
+  const fit = fitTurn(A, B, f0, undefined, 1.2 / h); if (!fit || fit.share < 0.25) return { run: NaN, people: people.length, cut, link: joined };
   // The turn is not exact everywhere, so each person is compared with the background details nearest to them.
   const rest = A.map((p, i) => { const d = turn(fit.r, [p.x / f0, p.y / f0, 1]); return { p, x: B[i].x - (d[0] / d[2]) * f0 * fit.zoom, y: B[i].y - (d[1] / d[2]) * f0 * fit.zoom }; }).filter((q) => Math.hypot(q.x, q.y) < 4 / h), med = (v: number[]) => v.sort((x, y) => x - y)[v.length >> 1] ?? 0;
   let run = 0;
@@ -36,19 +46,35 @@ export function stir(A2: Pyramid, B2: Pyramid, dt: number, people: Rect[], befor
     const m = shift(A2[0], B2[0], b0, bx * H, -by * H); if (m === null) continue;
     run += Math.max(0, Math.min(1, (m / (b0.h * H) / dt - 0.7) / 0.9));
   }
-  return { run, people: people.length, cut };
+  return { run, people: people.length, cut, link: joined };
+}
+/** Where a new shot starts: nothing matches the picture before, and right after that the camera is steady. A fast swing of the
+ *  camera also loses the background, but needs longer to settle. Soft fades between two shots are found as well. */
+export function shotStarts(beats: Beat[]): number[] {
+  const l = beats.map((b) => b.link ?? 1), all: number[] = []; for (let i = 1; i < l.length; i++) { const next = Math.max(l[i + 1] ?? 0, l[i + 2] ?? 0); if (l[i] < 0.35 && next >= 0.45 && next - l[i] >= 0.35) all.push(i); }
+  return [0, ...all.filter((i) => !all.includes(i + 1))];
 }
 /** Looks for snaps: moments when far more people run just after than just before. It lets doubtful ones through,
- *  because the detailed pass can tell a snap from people walking about, but it can never bring back a missed play. */
-export function findPlays(beats: Beat[]): { start: number; end: number; strength: number }[] {
-  if (beats.length < 6) return []; const step = beats[1].t - beats[0].t, w = Math.max(2, Math.round(2.5 / step)), run = beats.map((b, i) => (Number.isFinite(b.run) ? b.run : beats[i - 1]?.run || 0)), avg = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
-  const rise = run.map((_, i) => { const a = run.slice(Math.max(0, i - w), i), b = run.slice(i, i + w); return a.length < 2 || b.length < 2 || beats.slice(Math.max(1, i - 1), i + 3).some((q) => q.cut) ? 0 : avg(b) - avg(a); }), top = Math.max(...rise); if (top < 0.8) return [];
-  const snaps: number[] = []; for (const i of rise.map((_, i) => i).sort((a, b) => rise[b] - rise[a])) { if (rise[i] < top * 0.4 || rise[i] < 0.8) break; if (snaps.every((k) => Math.abs(k - i) * step >= 5)) snaps.push(i); }
-  return snaps.sort((a, b) => a - b).map((i, n) => {
+ *  because the detailed pass can tell a snap from people walking about, but it can never bring back a missed play.
+ *  In edited videos a shot often starts just before the snap, so there is no standing still to compare with. */
+export function findPlays(beats: Beat[]): { start: number; end: number; strength: number; from: number; to: number }[] {
+  if (beats.length < 6) return []; const step = beats[1].t - beats[0].t, w = Math.max(2, Math.round(2.5 / step)), shots = shotStarts(beats), n = beats.length, avg = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
+  // A fade between two shots can look like a crowd sprinting, so there is a limit to what one look can say.
+  const run = beats.map((b, i) => Math.min(MOST, Number.isFinite(b.run) ? b.run : beats[i - 1]?.run || 0)), shot = (i: number) => { let k = 0; while (k + 1 < shots.length && shots[k + 1] <= i) k++; return [shots[k], shots.find((q) => q > i && (beats[q].link ?? 1) < 0.15) ?? n]; };
+  // Only a very clear cut ends a play here. After a fast swing of the camera it is the same play, and the detailed pass can tell.
+  const rise = run.map((_, i) => {
+    const [s0, s1] = shot(i), a = run.slice(Math.max(s0, i - w), i), b = run.slice(i, Math.min(s1, i + w)), fresh = s0 > 0 && a.length < 2;
+    return (a.length < 2 && !fresh) || b.length < 2 || beats.slice(Math.max(1, i - 1), i + 3).some((q, k) => q.cut && !(fresh && Math.max(1, i - 1) + k <= i)) ? 0 : avg(b) - (fresh ? 0 : avg(a));
+  });
+  const peaks: number[] = []; for (const i of rise.map((_, i) => i).sort((a, b) => rise[b] - rise[a])) { if (rise[i] < 0.8) break; if (peaks.every((k) => Math.abs(k - i) * step >= 5 || shot(k)[0] !== shot(i)[0])) peaks.push(i); }
+  if (!peaks.length) return []; const top = rise[peaks[0]], snaps = peaks.filter((i) => rise[i] >= top * 0.4);
+  return snaps.sort((a, b) => a - b).map((i, k) => {
     // It lasts until hardly anyone runs any more, the picture cuts, or the next one is about to start.
-    const level = avg(run.slice(i, i + w)), stop = Math.min(beats.length, i + Math.round(12 / step), n + 1 < snaps.length ? snaps[n + 1] - Math.round(1.5 / step) : beats.length); let b = i + Math.round(4 / step), quiet = 0;
-    for (let k = i + 1; k <= Math.min(b, stop - 1); k++) if (beats[k].cut) { b = k; quiet = 9; }
+    const [s0, s1] = shot(i), level = avg(run.slice(i, i + w)), stop = Math.min(s1, i + Math.round(12 / step), k + 1 < snaps.length ? Math.max(i + 2, snaps[k + 1] - Math.round(1.5 / step)) : n); let b = i + Math.round(4 / step), quiet = 0;
+    for (let q = i + 1; q <= Math.min(b, stop - 1); q++) if (beats[q].cut) { b = q; quiet = 9; }
     while (b < stop - 1 && quiet * step < 1.5 && !beats[b + 1].cut) { b++; quiet = run[b] < level * 0.45 ? quiet + 1 : 0; }
-    return { start: Math.max(beats[0].t, beats[i].t - 1), end: Math.max(beats[i].t + 1, beats[Math.max(0, Math.min(b, stop - 1))].t + step), strength: rise[i] / top };
+    return { start: Math.max(beats[s0].t, beats[i].t - 1), end: Math.max(beats[i].t + 1, beats[Math.max(0, Math.min(b, stop - 1))].t + step), strength: rise[i] / top, from: beats[s0].t, to: s1 < n ? beats[s1].t : Infinity };
   });
 }
+/** Ten players, and some for referees. */
+const MOST = 12;
