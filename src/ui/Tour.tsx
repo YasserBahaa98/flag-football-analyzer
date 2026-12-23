@@ -9,7 +9,7 @@ import { around, ASKS, has, inside, isTopic, placeCard, topic, TOUR, type Box, t
 type From = { project: 'team' | 'demo'; hash: string };
 /** `said` tells that another season was opened for this step. */
 type Now = { target: string; text: string; said?: string };
-type Run = { ids: TopicId[]; i: number; from: From; now?: Now; end?: boolean; lost?: boolean };
+type Run = { ids: TopicId[]; i: number; from: From; games: number; now?: Now; end?: boolean; lost?: boolean };
 let run: Run | null = null, guide = false, going = false, turn = 0;
 const subs = new Set<() => void>(), tell = () => subs.forEach((l) => l());
 
@@ -67,25 +67,29 @@ async function show(i: number, dir: 1 | -1 = 1) {
   if (!run) return; const me = ++turn, { ids } = run; going = true;
   for (let n = i; n >= 0 && n < ids.length; n += dir) {
     const now = await find(ids[n], me).catch(() => null); if (me !== turn || !run) return;
-    if (now) { going = false; run = { ...run, i: n, now, lost: false }; remember(); return tell(); }
+    if (now) { going = false; run = { ...run, i: n, now, lost: false, games: getProject().games.length }; remember(); return tell(); }
   }
   if (dir < 0) return show(run.i); if (ids.length > 1) return finish();
   going = false; run = { ...run, lost: true, now: undefined }; tell();
 }
+/** Someone who adds a game while the card points at that button has begun for real: their new game is now the place to come back to. */
+function added() { if (!run || going || run.end || run.ids[run.i] !== 'video' || idOf() !== 'team' || getProject().games.length <= run.games) return; if (run.ids.length === 1) return void close(true); run = { ...run, from: { project: 'team', hash: location.hash } }; void show(run.i + 1); }
 const goBack = (from: From) => queue(async () => { if (await change(from.project) && location.hash !== from.hash) location.hash = from.hash; });
 const focusHelp = () => document.querySelector<HTMLElement>('[data-tour="help"]')?.focus({ preventScroll: true });
 
-function start(ids: TopicId[], i = 0, from: From = run?.from ?? { project: idOf(), hash: location.hash }) { guide = false; run = { ids, i, from }; markSeen(); remember(); void show(i); }
+function start(ids: TopicId[], i = 0, from: From = run?.from ?? { project: idOf(), hash: location.hash }) { guide = false; run = { ids, i, from, games: Infinity }; markSeen(); remember(); void show(i); }
 /** After the last step: back to your own page, where the card points at the button that starts it all again. */
 async function finish() {
   if (!run) return; const me = ++turn; going = true; await goBack(run.from); await wait(120); if (me !== turn || !run) return;
-  going = false; run = { ...run, end: true, now: { target: '[data-tour="help"]', text: 'You are back where you started. Lost later on? Press "Show me around" on any page to start again, or to jump straight to what you want to do.' } }; remember(); tell();
+  going = false; run = { ...run, end: true, now: { target: '[data-tour="help"]', text: `You are back where you started. Lost later on? Press ${called()} on any page to start again, or to jump straight to what you want to do.` } }; remember(); tell();
 }
 /** Closes the card. After a jump you stay on the page you asked for, unless it is in the demo season and you came from your own team. */
 async function close(stay = false) {
   if (!run) return; turn++; going = false; const { from, end, ids } = run; run = null; remember(); tell();
   if (!stay && !end && (ids.length > 1 || from.project !== idOf())) { await goBack(from); await wait(60); } focusHelp();
 }
+/** What the button is called: on a phone it is only a question mark. */
+const called = () => (matchMedia('(max-width: 760px)').matches ? 'the question mark' : '"Show me around"');
 export const openGuide = () => { guide = true; tell(); };
 const closeGuide = () => { guide = false; markSeen(); setTimeout(focusHelp); };
 
@@ -113,11 +117,12 @@ export function Tour() {
     const key = (e: KeyboardEvent) => { if (e.key !== 'Escape' || !run || document.fullscreenElement || document.querySelector('dialog[open], .pop, .stage.big')) return; e.preventDefault(); e.stopPropagation(); void close(); };
     addEventListener('keydown', key, true); return () => removeEventListener('keydown', key, true);
   }, []);
+  useEffect(added);
   if (guide) return <><Guide />{run && <Card r={run} />}</>;
   if (run) return <Card r={run} />;
   if (seen() || !isNew()) return null;
   return <Modal title="Welcome" onClose={markSeen}>
-    <p>This app turns your game video into 3D replays you can watch from anywhere. Would you like to see where everything is?</p><p class="small muted">The tour has {TOUR.length} short steps and uses a made-up game. You can start it any time with "Show me around" at the top of every page.</p>
+    <p>This app turns your game video into 3D replays you can look at from every side. Would you like to see where everything is?</p><p class="small muted">The tour has {TOUR.length} short steps and uses a made-up game. You can start it any time with {called()} at the top of every page.</p>
     <div class="row"><button class="btn go big" onClick={() => start(TOUR)}>Show me around</button><button class="btn big" onClick={markSeen}>Skip</button></div></Modal>;
 }
 
@@ -132,21 +137,31 @@ function Guide() {
   </Modal>;
 }
 
+/** Scrolls the boxes around an element, not the page, so that it starts at their top. */
+function scrollBoxes(el: Element) { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - 8; }
+
 type Lay = { x: number; y: number; hole: Box | null };
 function Card({ r }: { r: Run }) {
   const ref = useRef<HTMLDivElement>(null), [lay, setLay] = useState<Lay | null>(null), { now } = r, away = !!now && !!lay && !lay.hole, tour = r.ids.length > 1;
   const look = () => {
     const c = ref.current; if (!c) return null; const view = { w: innerWidth, h: innerHeight }, side = document.querySelector<HTMLElement>('.side'), floor = side && getComputedStyle(side).position === 'fixed' ? side.offsetHeight : 0;
-    const box = now ? boxOf(now.target) : null, seen = box && inside(box, { x: 0, y: 0, ...view }), at = placeCard(seen, { w: c.offsetWidth, h: c.offsetHeight }, view, floor); return { box, seen, at, view, floor, card: c.offsetHeight };
+    const box = now ? boxOf(now.target) : null, room = view.h - floor, seen = box && inside(box, { x: 0, y: 0, w: view.w, h: box.y < room - 40 ? room : view.h }), at = placeCard(seen, { w: c.offsetWidth, h: c.offsetHeight }, view, floor); return { box, seen, at, view, floor, card: c.offsetHeight };
   };
   /** Scrolls the target into view with room for the card, but only if it has to. */
   const bring = () => {
-    const l = look(), el = now && document.querySelectorAll(now.target); if (!l || !el?.length) return; const whole = l.box && l.box.y >= -2 && l.box.y + l.box.h <= l.view.h + 2; if (whole && !l.at.covers) return;
-    const h = l.box?.h ?? el[0].getBoundingClientRect().height; el[0].scrollIntoView({ block: el.length > 1 || h > l.view.h - l.floor - 2 * l.card - 60 ? 'start' : 'center', inline: 'nearest' });
+    const el = now && document.querySelectorAll(now.target); if (!el?.length) return; const all = [...el].map((e) => e.getBoundingClientRect()), shown = boxOf(now!.target);
+    if (!shown || Math.max(...all.map((q) => q.bottom)) > shown.y + shown.h + 2 || Math.min(...all.map((q) => q.top)) < shown.y - 2) scrollBoxes(el[0]);
+    const l = look(); if (!l) return; const whole = l.box && l.box.y >= -2 && l.box.y + l.box.h <= l.view.h + 2; if (whole && !l.at.covers) return;
+    const h = l.box?.h ?? el[0].getBoundingClientRect().height, first = () => el[0].scrollIntoView({ block: el.length > 1 || h > l.view.h - l.floor - 2 * l.card - 60 ? 'start' : 'center', inline: 'nearest' }); first();
+    // Near the end of a page there may only be room above it.
+    const under = look()?.at.covers; if (under) { el[el.length - 1].scrollIntoView({ block: 'end', inline: 'nearest' }); scrollBy(0, l.floor + 12); if ((look()?.at.covers ?? 0) >= under) first(); }
   };
+  const again = useRef<() => void>(() => undefined);
+  // The extra line makes the card taller, so it gets a new place before it is seen.
+  useLayoutEffect(() => again.current(), [away]);
   useLayoutEffect(() => {
     let none = 0;
-    const tick = () => { if (going) return; const l = look(); if (!l) return; none = l.seen || !now ? 0 : none + 1; if (none === 1 || none === 2) return;
+    const tick = again.current = () => { if (going) return; const l = look(); if (!l) return; none = l.seen || !now ? 0 : none + 1; if (none === 1 || none === 2) return;
       // The frame around the target stays on the screen, so all four sides can be seen.
       const s = l.seen, x = s && Math.max(3, s.x - 6), y = s && Math.max(3, s.y - 6), hole = s && { x: x!, y: y!, w: Math.min(l.view.w - 3, s.x + s.w + 6) - x!, h: Math.min(l.view.h - 3, s.y + s.h + 6) - y! }, next = { x: l.at.x, y: l.at.y, hole };
       setLay((old) => (old && JSON.stringify(old) === JSON.stringify(next) ? old : next)); };

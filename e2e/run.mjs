@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 const { chromium } = createRequire(import.meta.url)('playwright');
+import { checkTour } from './tour.mjs';
 if (!existsSync('e2e/out/play.mp4')) await import('./fixture.mjs');
 
 const truth = JSON.parse(readFileSync('e2e/out/truth.json', 'utf8')), OUT = 'e2e/out/';
@@ -16,6 +17,8 @@ const page = await ctx.newPage(); page.setDefaultTimeout(8000);
 const errors = [], outside = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('request', (r) => { if (!/^(http:\/\/localhost|blob:|data:)/.test(r.url())) outside.push(r.url()); });
+/** A browser that has been here before, so the welcome does not show. */
+const known = async (o) => { const c = await browser.newContext(o); await c.addInitScript(() => localStorage.setItem('ffa-tour', 'seen')); return c; };
 let passed = 0;
 const ok = (name, cond, extra = '') => { if (!cond) throw new Error(`FAILED: ${name} ${extra}`); passed++; console.log(`  ok  ${name} ${extra}`); };
 const inPlay = (t) => t - truth.t0;
@@ -25,7 +28,7 @@ const time = () => page.evaluate(() => document.querySelector('video.src').curre
 const tab = (n) => page.click(`[role=tab]:has-text("${n}")`);
 
 try {
-  await page.goto('http://localhost:5320/');
+  await page.goto('http://localhost:5320/'); await page.click('dialog >> text="Skip"');
   await page.fill('label:has-text("Team name") input', 'Test Tigers'); await page.keyboard.press('Tab');
   await page.click('.side >> text=Film room');
   await page.click('text=Add a game'); await page.fill('dialog input >> nth=0', 'Rivals'); await page.click('dialog >> text=Add game');
@@ -149,13 +152,13 @@ try {
 
   const [bk] = await Promise.all([page.waitForEvent('download'), page.click('text=Download backup')]); await bk.saveAs(`${OUT}backup.json`);
   await page.waitForTimeout(700); await page.reload(); await page.goto('http://localhost:5320/#/film'); await page.waitForSelector('text=Open "play.mp4" again'); ok('keeps work after closing, asks for the video again', true);
-  const other = await browser.newContext({ viewport: { width: 1280, height: 900 } }), op = await other.newPage(); await op.goto('http://localhost:5320/#/share');
+  const other = await known({ viewport: { width: 1280, height: 900 } }), op = await other.newPage(); await op.goto('http://localhost:5320/#/share');
   await op.setInputFiles('input[aria-label="Choose backup file"]', `${OUT}backup.json`); await op.waitForSelector('h1:has-text("Test Tigers")'); ok('restores the backup on another computer', true);
   await op.goto('http://localhost:5320/#/film');
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', `${OUT}play.mp4`, '-t', '2', `${OUT}short.mp4`]); await op.setInputFiles('input[type=file]', `${OUT}short.mp4`); await op.waitForSelector('text=This looks like a different video'); ok('warns when a different video is opened', true);
   await op.setInputFiles('input[type=file]', `${OUT}play.mp4`); await op.waitForSelector('video.src'); await op.click('.plist button'); await op.waitForTimeout(400); ok('tracks reappear on the reopened video', (await op.locator('svg.over ellipse').count()) >= 4);
   // From the front page straight to a new game. The AI download is blocked here, so only the opening is checked.
-  const first = await browser.newContext({ viewport: { width: 1280, height: 720 } }); await first.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const fp = await first.newPage(); fp.on('pageerror', (e) => errors.push(`front page: ${e.message}`));
+  const first = await known({ viewport: { width: 1280, height: 720 } }); await first.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const fp = await first.newPage(); fp.on('pageerror', (e) => errors.push(`front page: ${e.message}`));
   await fp.goto('http://localhost:5320/'); await fp.setInputFiles('input[aria-label="Choose a game video"]', `${OUT}play.mp4`); await fp.waitForSelector('.film video.src'); ok('a video chosen on the front page becomes a new game with its name', (await fp.locator('main select option').first().innerText()) === 'play');
   await fp.click('[aria-label="Change the game\'s name or date"]'); await fp.fill('dialog input >> nth=0', 'v Comets'); await fp.fill('dialog input[type=date]', '2026-10-03'); await fp.click('dialog >> text=Save'); await fp.evaluate(() => { location.hash = '#/home'; }); await fp.waitForSelector('text=/Latest game, .*2026/'); ok('a game can be renamed and dated', (await fp.locator('.hero h2').innerText()) === 'v Comets');
   // Deleting a game asks first; Cancel changes nothing.
@@ -163,7 +166,7 @@ try {
   fp.once('dialog', (d) => void d.accept()); await fp.click('[aria-label="Delete this game"]'); await fp.waitForSelector('text=Drop your game video here'); await fp.waitForTimeout(800); await fp.reload(); await fp.waitForSelector('text=Drop your game video here'); ok('a game can be deleted, after asking', kept === 1 && asked.includes('v Comets') && (await fp.locator('[aria-label="Delete this game"]').count()) === 0);
   {
   // With a play chosen, the player stops where the play ends, and starts it over from there. "Whole game" runs on.
-  const dc = await browser.newContext({ viewport: { width: 1280, height: 720 } }), dp = await dc.newPage(); dp.on('pageerror', (e) => errors.push(`film room: ${e.message}`)); await dp.goto('http://localhost:5320/'); await dp.click('text=/demo season/i'); await dp.waitForTimeout(400); await dp.evaluate(() => { location.hash = '#/film'; }); await dp.click('.plist button >> nth=1'); await dp.waitForTimeout(400);
+  const dc = await known({ viewport: { width: 1280, height: 720 } }), dp = await dc.newPage(); dp.on('pageerror', (e) => errors.push(`film room: ${e.message}`)); await dp.goto('http://localhost:5320/'); await dp.click('text=/demo season/i'); await dp.waitForTimeout(400); await dp.evaluate(() => { location.hash = '#/film'; }); await dp.click('.plist button >> nth=1'); await dp.waitForTimeout(400);
   const line = await dp.locator('.ctrl .line').boundingBox(), secs = async () => { const [m, q] = (await dp.locator('.ctrl .num').innerText()).split(':'); return Number(m) * 60 + Number(q); }, near = () => dp.mouse.click(line.x + line.width * 0.85, line.y + line.height - 6); await near(); await dp.waitForTimeout(300); const from0 = await secs();
   await dp.click('.ctrl .play'); await dp.waitForTimeout(2600); const stop = await secs(), paused = (await dp.locator('.ctrl .play').getAttribute('title')).startsWith('Play'); await dp.waitForTimeout(400); const same = await secs(); await dp.click('.ctrl .play'); await dp.waitForTimeout(500); const again = await secs();
   await dp.click('.ctrl .play'); await near(); await dp.waitForTimeout(200); await dp.click('text=Whole game'); await dp.click('.ctrl .play'); await dp.waitForTimeout(2600); const on = await secs(); ok('the film room player stops at the end of the chosen play', paused && stop > from0 && stop === same && again < from0 && on > stop + 0.2, JSON.stringify({ from0, stop, same, again, on, paused }));
@@ -175,8 +178,9 @@ try {
   }
   // On a simple web host the very first visit reloads itself once. The slow service worker leaves time to pick a video first.
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' }, plain = createServer((q, r) => { const f = `dist${q.url === '/' ? '/index.html' : q.url.split('?')[0]}`; setTimeout(() => { if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[f.split('.').pop()] ?? 'application/octet-stream' }); r.end(readFileSync(f)); }, f.endsWith('sw.js') ? 1500 : 0); }).listen(5321);
-  const visit = async (pick) => { const c = await browser.newContext(); await c.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const v = await c.newPage(); let loads = 0; v.on('load', () => loads++); await v.goto('http://localhost:5321/'); if (pick) await v.setInputFiles('input[aria-label="Choose a game video"]', `${OUT}play.mp4`); await v.waitForTimeout(4000); const r = { loads, fast: await v.evaluate(() => crossOriginIsolated), video: await v.locator('.film video.src').count() }; await c.close(); return r; };
+  const visit = async (pick) => { const c = await known(); await c.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const v = await c.newPage(); let loads = 0; v.on('load', () => loads++); await v.goto('http://localhost:5321/'); if (pick) await v.setInputFiles('input[aria-label="Choose a game video"]', `${OUT}play.mp4`); await v.waitForTimeout(4000); const r = { loads, fast: await v.evaluate(() => crossOriginIsolated), video: await v.locator('.film video.src').count() }; await c.close(); return r; };
   const [still, picked] = await Promise.all([visit(false), visit(true)]); plain.close(); ok('the first visit speeds up the AI, but never loses a chosen video', still.fast && still.loads === 2 && picked.video === 1 && picked.loads === 1, JSON.stringify([still, picked]));
+  await checkTour({ browser, ok, errors, url: 'http://localhost:5320/', video: `${OUT}play.mp4` });
   ok('no page errors', errors.length === 0, errors.join(' | '));
   ok('nothing was sent to the internet', outside.length === 0, outside.join(' '));
   console.log(`\n${passed} checks passed`);

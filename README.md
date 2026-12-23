@@ -12,6 +12,8 @@ A free web app that helps a flag football team learn from its own game video. Ch
 
 Open the app and press **Try the demo season**. It has three made-up games, so you can click on everything without any risk.
 
+**Lost?** Press **Show me around** at the top of any page. It starts the short tour from the beginning, or takes you straight to one thing: pick it from the list **What do you want to do?** The tour borrows the demo season when you have no plays of your own yet, never changes your work, and brings you back to where you were.
+
 ## Filming: this matters most
 
 1. **Stay in one spot at the side of the field, as high as you safely can.** A stand, a ladder platform or a tall tripod all help a lot. Turning the camera to follow the play is fine. Walking with it is not.

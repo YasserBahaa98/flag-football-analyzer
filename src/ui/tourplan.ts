@@ -27,9 +27,9 @@ const TOPICS = {
   video: { label: 'Add a game video', title: 'Start with your video', icon: 'upload', need: 'own', places: ({ proj }) => [{ page: 'film', at: [
     ['.drop', 'Drop your game video here, or press "Choose a video". It stays on your computer.'],
     [T('add'), `Press "Add a game", then choose its video.${proj.games.length ? '' : ' It stays on your computer.'}`]] }] },
-  plays: { label: 'See the plays the app found', title: 'The app finds the plays', icon: 'film', need: 'game', places: ({ play }) => [{ page: 'film', q: { game: play?.gameId }, at: [
+  plays: { label: 'See the plays the app found', title: 'The app finds the plays', icon: 'film', need: 'game', places: ({ play, proj }) => [{ page: 'film', q: { game: play?.gameId }, at: [
     [T('plays'), 'The app goes through the video by itself and lists every play here. Click a play to open it.'],
-    [T('open'), 'The app finds the plays in your video by itself. If you closed the app, choose the same video again here: your plays are still saved.']] }] },
+    [T('open'), (proj.games.find((g) => g.id === play?.gameId) ?? proj.games[proj.games.length - 1])?.video ? 'Choose the same video again here. Your plays are still saved, and the list of them comes back.' : 'Choose the game video here. The app goes through it by itself and lists every play.']] }] },
   replay: { label: 'Watch a play in 3D', title: 'Watch it in 3D', icon: 'replay', need: 'replay', places: ({ play }) => [{ page: 'replay', q: { play: play?.id }, at: [
     ['.stage.replay', 'Every play becomes a 3D replay. Use the play button under the field, and drag the grass to turn the view.']] }] },
   both: { label: 'See the video next to the replay', title: 'Video and replay together', icon: 'two', need: 'replay', places: ({ play }) => [{ page: 'replay', q: { play: play?.id }, at: [
@@ -46,7 +46,7 @@ const TOPICS = {
   send: { label: '', title: 'Print it or send it', icon: 'share', need: 'plays', places: () => [{ page: 'practice', at: [
     ['.side a[href="#/practice"], .side a[href="#/share"]', '"Practice" makes a plan you can print. "Share" makes a report for a phone, and a backup of your work.']] }] },
   bin: { label: 'Delete a game', title: 'Delete a game, or do it again', icon: 'bin', need: 'game', places: ({ play }) => [{ page: 'film', q: { game: play?.gameId }, at: [
-    [T('bin'), 'The bin deletes this game. It always asks first. "Go through the video again" is beside the plays, once your own video is open.']] }] },
+    [T('bin'), 'The bin deletes this game, after asking you. "Go through the video again" is beside the plays, once your own video is open.']] }] },
 
   names: { label: 'Say who is who', title: 'Say who is who', icon: 'players', need: 'plays', places: ({ play }) => [{ page: 'film', q: film(play, 'track'), tab: 'track', at: [
     [T('play'), 'Click a player in the video, then choose their name here. "Join with", "Split here" and "Correct by clicking" fix mistakes.'],

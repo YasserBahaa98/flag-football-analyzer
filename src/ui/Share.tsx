@@ -21,10 +21,10 @@ export function Share({ q }: { q: URLSearchParams }) {
     <>
       <div class="top"><div><h1>Share and save</h1><p class="muted">Send reports, ask for ideas and keep your work safe.</p></div></div>
       <div class="split">
-        <section class="panel stack" data-tour="report"><Head n="share">Report for a phone</Head><p>Makes one file you can send by message or email. It opens in any browser, even offline.</p>
-          <div class="grid2"><label class="f">For<select value={who} onChange={(e) => setWho(e.currentTarget.value)}><option value="team">The whole team</option>{us.map((p) => <option key={p.id} value={p.id}>{p.number ? `#${p.number} ` : ''}{p.name}</option>)}</select></label><label class="f">Games<select value={game} onChange={(e) => setGame(e.currentTarget.value)}><option value="">All games</option>{proj.games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label></div>
+        <section class="panel stack"><Head n="share">Report for a phone</Head><p>Makes one file you can send by message or email. It opens in any browser, even offline.</p>
+          <div class="grid2" data-tour="report"><label class="f">For<select value={who} onChange={(e) => setWho(e.currentTarget.value)}><option value="team">The whole team</option>{us.map((p) => <option key={p.id} value={p.id}>{p.number ? `#${p.number} ` : ''}{p.name}</option>)}</select></label><label class="f">Games<select value={game} onChange={(e) => setGame(e.currentTarget.value)}><option value="">All games</option>{proj.games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label></div>
           <label class="f">Your message (optional)<textarea rows={2} value={note} onInput={(e) => setNote(e.currentTarget.value)} /></label>
-          {html ? <><div class="row"><button class="btn go" onClick={() => download(`${slug(player?.name ?? proj.teamName)}-report.html`, html, 'text/html')}>Download report</button></div>
+          {html ? <><div class="row" data-tour="report"><button class="btn go" onClick={() => download(`${slug(player?.name ?? proj.teamName)}-report.html`, html, 'text/html')}>Download report</button></div>
             <iframe title="Report preview" srcdoc={html} sandbox="allow-scripts" style="width:390px;max-width:100%;height:640px;border:8px solid #12211c;border-radius:26px;background:#fff;justify-self:center" /></> : <p class="muted">Tag some plays first.</p>}</section>
         <div class="stack l">
           <section class="panel stack"><Head n="edit">Copy for Claude</Head><p>Copies your numbers and a question. Paste them into your own Claude chat for ideas. Nothing is sent from this app.</p>

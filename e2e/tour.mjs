@@ -1,10 +1,11 @@
 // Walks the guided tour the way a first visitor would. Part of run.mjs; "node e2e/tour.mjs" runs it alone, after a build.
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 const STEPS = ['video', 'plays', 'replay', 'both', 'whatif', 'camera', 'ball', 'people', 'send', 'bin'];
 
-export async function checkTour({ browser, ok, errors, url, shot = async () => {} }) {
+export async function checkTour({ browser, ok, errors, url, video, shot = async () => {} }) {
   const open = async (o = {}) => { const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...o }), p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(`tour: ${e.message}`)); return p; };
   /** Everything saved for one season, read straight from the browser's storage. */
   const saved = (p, id) => p.evaluate((id) => new Promise((done, no) => { const r = indexedDB.open('flag-football-analyzer', 1); r.onupgradeneeded = () => r.result.createObjectStore('projects'); r.onerror = no; r.onsuccess = () => { const g = r.result.transaction('projects').objectStore('projects').get(id); g.onsuccess = () => { r.result.close(); done(g.result ? JSON.stringify(g.result) : ''); }; }; }), id);
@@ -26,7 +27,7 @@ export async function checkTour({ browser, ok, errors, url, shot = async () => {
   const bad = (l) => JSON.stringify(l.filter((s) => !fine(s) || s.over).map(({ text, ...s }) => s));
 
   // A first visitor: the welcome, Skip, and not again.
-  const p = await open(); await p.goto(url); await p.waitForSelector('dialog[open]:has-text("Welcome")'); await shot(p, 'welcome'); ok('tour: a first visitor is welcomed', await p.isVisible('dialog >> text=Show me around') && await p.isVisible('dialog >> text=Skip'));
+  const p = await open(); await p.context().route((u) => u.hostname !== 'localhost', (r) => r.abort()); await p.goto(url); await p.waitForSelector('dialog[open]:has-text("Welcome")'); await shot(p, 'welcome'); ok('tour: a first visitor is welcomed', await p.isVisible('dialog >> text=Show me around') && await p.isVisible('dialog >> text=Skip'));
   await p.click('dialog >> text="Skip"'); await p.waitForSelector('dialog', { state: 'detached' }); await p.reload(); await p.waitForSelector('.help'); await p.waitForTimeout(400); ok('tour: Skip closes it, and it does not come back after a reload', !(await p.locator('dialog, .tourcard, .hint').count()));
   await shot(p, 'home');
   // The button starts it again. Every step points at something real, and the card never hides it.
@@ -46,7 +47,7 @@ export async function checkTour({ browser, ok, errors, url, shot = async () => {
   ok('tour: changing page, scrolling and resizing in the middle all work', [b1, b2, b3, b4].every((s) => s.step === 'replay' && s.points && s.inView && !s.away), JSON.stringify([b1, b2, b3, b4].map((s) => [s.points, s.inView, s.over]))); await p.click('text=Skip the tour'); await p.waitForSelector('.shell:not(.demo)');
 
   // Someone with a full season of their own: no welcome, only a line that can be closed. Their data stays exactly as it was.
-  const season = JSON.parse(await saved(p, 'demo')); season.id = 'team'; season.teamName = 'Test Tigers'; season.plays[3].auto = { doubts: ['passer'] }; await store(p, season); await p.evaluate(() => { localStorage.removeItem('ffa-tour'); }); await p.goto(`${url}#/team`); await p.reload();
+  await p.click('text=Try the demo season'); await p.waitForSelector('.shell.demo'); await p.goto(`${url}#/share`); const [bk] = await Promise.all([p.waitForEvent('download'), p.click('text=Download backup')]), season = JSON.parse(readFileSync(await bk.path(), 'utf8')).project; await p.click('text=Open my team'); await p.waitForSelector('.shell:not(.demo)'); await p.waitForTimeout(700); season.id = 'team'; season.teamName = 'Test Tigers'; season.plays[3].auto = { doubts: ['passer'] }; await store(p, season); await p.evaluate(() => { localStorage.removeItem('ffa-tour'); }); await p.goto(`${url}#/team`); await p.reload();
   await p.waitForSelector('.hint'); await shot(p, 'hint'); const calm = !(await p.locator('dialog').count()); await p.click('.hint >> text=No thanks'); await p.waitForSelector('.hint', { state: 'detached' }); await p.reload(); await p.waitForSelector('.help'); await p.waitForTimeout(300); ok('tour: someone with games sees only a small hint, once', calm && !(await p.locator('.hint, dialog').count()));
   await p.waitForTimeout(700); const before = await saved(p, 'team'); await p.click('.help'); await p.waitForSelector('text=What do you want to do?'); const asks = await p.locator('.ask').evaluateAll((l) => l.map((e) => e.dataset.ask)); await p.click('text=Start from the beginning'); const mine = await walk(p, 'own');
   ok('tour: with your own games it stays with them', mine.length === 11 && mine.every((s) => fine(s) && !s.over && !s.demo) && await p.evaluate(() => location.hash === '#/team'), mine.every((s) => fine(s) && !s.over) ? '' : bad(mine));
@@ -54,9 +55,13 @@ export async function checkTour({ browser, ok, errors, url, shot = async () => {
   ok('tour: every "What do you want to do?" entry goes there and points at it', asks.length > 14 && !wrong.length, wrong.join(' ') || `${asks.length} entries`);
   await p.waitForTimeout(800); ok('tour: your own data is exactly the same afterwards', (await saved(p, 'team')) === before && before.length > 10000);
   // With a game but no plays yet, it borrows the demo season and brings you back to your game.
-  const bare = { ...season, plays: [], players: [], games: [{ ...season.games[0], id: 'mine', name: 'v Comets', demo: undefined }] }; await p.goto('about:blank'); await p.goto(url); await p.waitForSelector('.help'); await store(p, bare); await p.goto(`${url}#/film?game=mine`); await p.reload(); await p.waitForSelector('text=v Comets'); const was = await saved(p, 'team');
-  await p.click('.help'); await p.click('[data-ask=whatif]'); const w = await read(p); await shot(p, 'borrowed'); await p.click('text=Back to where I was'); await p.waitForSelector('.shell:not(.demo) >> text=v Comets'); ok('tour: a feature you have no plays for is shown in the demo season, and it leads back to your game', w.demo && fine(w) && w.text.includes('Your own team is not touched') && await p.evaluate(() => location.hash === '#/film?game=mine') && (await saved(p, 'team')) === was);
+  const bare = { ...season, plays: [], players: [], games: [{ ...season.games[0], id: 'mine', name: 'v Comets', demo: undefined }] }; await p.goto('about:blank'); await p.goto(url); await p.waitForSelector('.help'); await store(p, bare); await p.goto(`${url}#/film?game=mine`); await p.reload(); await p.waitForSelector('[data-tour=open]'); const was = await saved(p, 'team');
+  await p.click('.help'); await p.click('[data-ask=whatif]'); const w = await read(p); await shot(p, 'borrowed'); await p.click('text=Back to where I was'); await p.waitForSelector('.shell:not(.demo) [data-tour=open]'); ok('tour: a feature you have no plays for is shown in the demo season, and it leads back to your game', w.demo && fine(w) && w.text.includes('Your own team is not touched') && await p.evaluate(() => location.hash === '#/film?game=mine') && (await saved(p, 'team')) === was);
+  await p.click('.help'); await p.click('[data-ask=again]'); const a1 = await read(p); await p.keyboard.press('Escape'); ok('tour: with the video not open, it points at where to open it', fine(a1) && !a1.demo && a1.text.includes('same video again'), a1.text);
   await p.context().close();
+  // Someone who drops in a video at the first step has begun for real: the tour goes on, and comes back to their new game.
+  if (video) { const v = await open(); await v.context().route((u) => u.hostname !== 'localhost', (r) => r.abort()); await v.goto(url); await v.click('dialog >> text="Show me around"'); await read(v); await v.setInputFiles('input[aria-label="Choose a game video"]', video); await v.waitForSelector('[data-step=plays]'); const s = await read(v), there = await v.evaluate(() => location.hash); await next(v); await v.waitForSelector('[data-step=replay]'); const d = await read(v); await v.click('text=Skip the tour'); await v.waitForSelector('.film video.src');
+    ok('tour: a video added during the tour is kept, and the tour leads back to it', fine(s) && !s.demo && d.demo && /film\?game=/.test(there) && (await v.evaluate(() => location.hash)) === there, there); await v.context().close(); }
 
   // A phone.
   const m = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await m.goto(url); await m.waitForSelector('dialog[open]'); await shot(m, 'phone-welcome'); await m.click('dialog >> text="Show me around"'); const small = await walk(m, 'phone');
@@ -66,7 +71,7 @@ export async function checkTour({ browser, ok, errors, url, shot = async () => {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { preview } = await import('vite'), { chromium } = createRequire(import.meta.url)('playwright'), dir = process.env.SHOTS, errors = []; let n = 0;
   const server = await preview({ preview: { port: 5327 }, logLevel: 'error' }), browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  try { await checkTour({ browser, errors, url: 'http://localhost:5327/', ok: (name, cond, extra = '') => { if (!cond) throw new Error(`FAILED: ${name} ${extra}`); n++; console.log(`  ok  ${name} ${extra}`); }, shot: dir ? async (p, name) => { await p.screenshot({ path: `${dir}/${name}.png` }); } : undefined }); console.log(`\n${n} checks passed, page errors: ${errors.join(' | ') || 'none'}`); }
+  try { await checkTour({ browser, errors, url: 'http://localhost:5327/', video: existsSync('e2e/out/play.mp4') ? 'e2e/out/play.mp4' : undefined, ok: (name, cond, extra = '') => { if (!cond) throw new Error(`FAILED: ${name} ${extra}`); n++; console.log(`  ok  ${name} ${extra}`); }, shot: dir ? async (p, name) => { await p.screenshot({ path: `${dir}/${name}.png` }); } : undefined }); console.log(`\n${n} checks passed, page errors: ${errors.join(' | ') || 'none'}`); }
   catch (e) { console.error(e.message.slice(0, 1500)); console.error('page errors:', errors); process.exitCode = 1; for (const c of browser.contexts()) for (const q of c.pages()) if (dir) await q.screenshot({ path: `${dir}/failure.png` }).catch(() => {}); }
   finally { await browser.close(); process.exit(); }
 }
