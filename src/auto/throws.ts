@@ -97,6 +97,10 @@ function meant(l: Leg, people: Hand[]): number | undefined {
 /** The hands let go a moment after the ball leaves the ground. */
 const LIFT = 0.05;
 
+/** Does the ball fly off whoever it reached, right away, and come down on the grass? Then nobody caught it. */
+function dropped(found: Flight[], people: Hand[], l: Leg, height: number): boolean {
+  return found.some((f) => { if (f === l.flight || f.score < 9 || f.from < l.land - 0.1 || f.from > l.land + 0.45) return false; const q = freeFall(f, people, l.to, height); return !!q && q.off < 0.5 && q.speed < 20 && q.low < 0.9; });
+}
 /** A flight without anybody at its end has to be stronger to be believed. */
 const LOOSE = 10;
 
@@ -110,5 +114,6 @@ export function readBall(found: Flight[], people: Hand[], o: { snap: number; end
     let target: number | undefined, near = Infinity; people.forEach((p, i) => { const a = p.offence && i !== passer ? here(p, Math.min(miss.land, o.end)) : null, d = a ? Math.hypot(a.x - miss.at.x, a.y - miss.at.y) : Infinity; if (d < near) { near = d; target = i; } });
     return { saw: !!snap, snap: start, passer, throw: miss.start, catch: miss.land, target, result: 'incomplete' };
   }
+  if (dropped(found, people, main, o.height)) return { saw: !!snap, snap: start, passer: main.by, throw: main.start, catch: main.land, target: people[main.to].offence ? main.to : meant(main, people), result: 'incomplete' };
   return { saw: !!snap, snap: start, passer: main.by, throw: main.start, catch: main.land, target: people[main.to].offence ? main.to : meant(main, people), result: people[main.to].offence ? 'complete' : 'interception' };
 }

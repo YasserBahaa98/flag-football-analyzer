@@ -100,3 +100,11 @@ describe('a pass nobody catches', () => {
     expect(ok).toBeGreaterThanOrEqual(3);
   });
 });
+
+it('tells a dropped ball from a caught one', () => {
+  for (const seed of [21, 22, 23]) {
+    const l = film([SNAPPED, { by: QB, to: 2, at: 4.1, land: 5.2 }], seed), r = rng(seed), a = place(2, 5.25); expect(read(film([SNAPPED, { by: QB, to: 2, at: 4.1, land: 5.2 }], seed)).result).toBe('complete');
+    for (const q of l) { const s = q.t - 5.25, z = 1.4 + 1.5 * s - (10.7 / 2) * s * s; if (s <= 0 || z < 0.1 || r() > 0.9) continue; const p = toPicture({ x: a.x - 5 * s, y: a.y - 3 * s }, z, q.pose, w.height, ASPECT); if (p) q.spots.push({ ...p, s: 0.5 + r() * 0.45 }); }
+    expect(read(l)).toMatchObject({ result: 'incomplete', passer: QB, target: 2 });
+  }
+});

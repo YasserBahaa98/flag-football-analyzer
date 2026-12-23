@@ -30,3 +30,12 @@ test('a running line on the video stays on the grass while the camera turns', ()
   // Nothing is drawn when the camera moved and nobody knows how; with a camera that stood still the spots are used as they are.
   expect(trailAt(points, undefined, true, 2)).toEqual([]); expect(trailAt(points, undefined, false, 2)).toEqual(points);
 });
+
+test('tells what the app read about the ball from what a person said', () => {
+  const saw = { snap: 1, throw: 3, catch: 4, targetId: 'r', result: 'complete' as const }, read = (more: Partial<Play> = {}) => play('r', 0, 8, { moments: { snap: 1, throw: 3, catch: 4 }, targetId: 'r', result: 'complete', auto: { doubts: [], ball: 1, saw }, ...more });
+  expect(byHand(read())).toBe(false); expect(byHand(read({ result: 'incomplete' }))).toBe(true); expect(byHand(read({ targetId: 'x' }))).toBe(true); expect(byHand(read({ moments: { snap: 1, throw: 3.1, catch: 4 } }))).toBe(true); expect(byHand(read({ moments: { snap: 1.2, throw: 3, catch: 4 } }))).toBe(true); expect(byHand(read({ moments: { snap: 1, throw: 3, catch: 4, pull: 6 } }))).toBe(true);
+  // Throw and catch cleared by a person: the app must not bring them back.
+  expect(byHand(read({ moments: { snap: 1 }, targetId: undefined, result: undefined }))).toBe(true);
+  // Saving and opening again must not change the answer.
+  expect(byHand(JSON.parse(JSON.stringify(read())))).toBe(false); expect(byHand(JSON.parse(JSON.stringify(play('n', 0, 8, { auto: { doubts: ['ball'], saw: { snap: 1, throw: undefined } } }))))).toBe(false);
+});

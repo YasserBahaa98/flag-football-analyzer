@@ -82,7 +82,7 @@ The rules were adjusted on this same game, so expect worse on yours. Low, shaky 
 
 - The place on the pitch comes from painted sidelines, yard lines and end lines. Where they do not show, it is worked out from the other plays, or is a guess, and the play says so.
 - Players are often lost before a play ends, mostly because the camera has turned away from them. They then wait where they were last seen, with a **dark label**. Short gaps are filled with a likely path, drawn dashed.
-- The ball is found while it is in the air, not in someone's hands. The app sees that a pass reached a player, but not always whether it was held on to: press **It was dropped** under **The ball** if it was not. Handing the ball over is not seen. Without a throw the ball stays with the passer, and the play says so. Clicking a player there says who caught it or ran with it.
+- The ball is found while it is in the air, not in someone's hands. A ball that bounces off the receiver is read as incomplete when that can be seen; if the app got it wrong, press **It was dropped** under **The ball**. Handing the ball over is not seen. Without a throw the ball stays with the passer, and the play says so. Clicking a player there says who caught it or ran with it.
 - Videos that a browser can only read by jumping, and slow computers without a graphics card, skip the search for the ball. The **Speed report** says so.
 - Room and "who was open" need at least as many defenders followed as receivers.
 - Body technique, such as throwing motion or footwork, is not analysed.

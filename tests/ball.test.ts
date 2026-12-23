@@ -35,6 +35,9 @@ describe('where the ball is shown', () => {
   it('is not kept in the quarterback\'s hands when no throw was marked', () => {
     const i = make(bare); expect(ballAt(i, snap + HOLD - 0.1, f)!.by).toBe(pass.passerId); expect(ballAt(i, snap + HOLD + 0.1, f)).toBeNull(); expect(ballGone(i, snap + HOLD + 0.1, f)).toBe('throw');
   });
+  it('stays with the quarterback when the app looked for a throw and saw none', () => {
+    const i = make((p) => { bare(p); p.auto = { doubts: ['ball'], saw: { snap } }; }); expect(ballAt(i, snap + HOLD + 0.3, f)!.by).toBe(pass.passerId); expect(ballGone(i, snap + HOLD + 0.3, f)).toBeNull();
+  });
   it('flies to nobody when it is not known who took the snap', () => {
     const i = make((p) => { bare(p); delete p.passerId; }); expect(ballAt(i, snap - 0.1, f)).not.toBeNull(); expect(ballAt(i, snap + 0.1, f)).toBeNull(); expect(ballGone(i, snap + 0.1, f)).toBe('snap');
   });
