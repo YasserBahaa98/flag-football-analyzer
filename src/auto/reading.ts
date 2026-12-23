@@ -31,6 +31,14 @@ const shirtGap = (a: number[], b: number[]) => { const l = (a[0] + a[1] + a[2] -
 /** The shirt someone wore around the snap. Later on, two people who cross may swap places in what was followed. */
 const shirtAt = (p: Path, t: number): [number, number, number] | undefined => { const l = p.pts.filter((q) => q.color && q.t > t - 1 && q.t < t + 1.5).map((q) => q.color!); return l.length > 3 ? [med(l.map((c) => c[0])), med(l.map((c) => c[1])), med(l.map((c) => c[2]))] : p.color; };
 
+/** When the running is really over, in steps. Around a catch most people slow down for a moment, and then one runs on with a few
+ *  after him. A replay that stops there misses the best part, so the play goes on while at least two people still sprint. */
+function lastRun(speeds: number[][], b: number): number {
+  const n = speeds[0].length, fast = (i: number) => speeds.filter((s) => s[i] > 3.4).length >= 2; let end = b;
+  for (let i = b; i < n && i - end < 20; i++) { let k = 0; for (let j = i; j < Math.min(n, i + 6); j++) if (fast(j)) k++; if (k >= 5) end = i + 5; }
+  return Math.min(n, end);
+}
+
 /** `across` is the direction of the yard lines when paint shows it; `size` is the most players a side. */
 export function readPlay(paths: Path[], from: number, to: number, opt: { across?: number; /** Paint runs this way or square to it, but which is not known. */ square?: number; /** The sidelines, as distances from the camera along `across`. */ pitch?: { across: Pt; near: number; far: number }; size: number; width: number; height: number; lens: number }): Reading | null {
   const all = paths.filter((p) => p.pts[p.pts.length - 1].t - p.pts[0].t > 1).map((path) => ({ path, line: smooth(path.pts.map((q) => ({ t: q.t, ...q.g }))) }));
@@ -48,7 +56,7 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   for (let i = 0; i < n;) { if (smoothBusy[i] < level) { i++; continue; } let j = i, s = 0, gap = 0; for (; j < n && gap < 8; j++) { if (smoothBusy[j] >= level) { gap = 0; if (j - i < 30) s += smoothBusy[j]; } else gap++; } if (s > best.s) best = { a: i, b: j - gap, s }; i = j + 1; }
   // The snap is when that stretch began: walk back to where people were last standing.
   let i = best.a; while (i > 0 && movers.filter((m) => speeds[m][i] > 1.5).length > Math.max(2, movers.length * 0.22)) i--;
-  const calm = Array.from({ length: Math.min(8, i) }, (_, k) => smoothBusy[i - 1 - k]).every((v) => v < level * 0.6), snap = from + i * step, end = Math.min(to, from + best.b * step + 0.3), t1 = Math.min(end, snap + 1.8);
+  const calm = Array.from({ length: Math.min(8, i) }, (_, k) => smoothBusy[i - 1 - k]).every((v) => v < level * 0.6), snap = from + i * step, end = Math.min(to, from + lastRun(movers.map((m) => speeds[m]), best.b) * step + 0.3), t1 = Math.min(end, snap + 1.8);
   // Centre of the action, then who is close enough to it to be a player.
   const here = (l: Sample[], t: number) => at(l, t, 0.7), core = movers.map((m) => here(all[m].line, snap + 0.2)).filter((q): q is Sample => !!q); if (core.length < 3) return null;
   let ball: Pt = mid(core);

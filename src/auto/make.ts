@@ -17,6 +17,9 @@ export type Made = {
 };
 export type Outcome = { made: Made } | { why: 'short' | 'ground' | 'people' | 'calm' };
 
+/** The snap is read from people starting to run, and they need a moment for that. In five plays marked by hand it came out 0.18 to 0.28 s late. */
+const REACT = 0.25;
+
 export class Shot {
   private frames: Frame[] = []; private seen: Seen[][] = []; private camera = new CameraFollower(1.2);
   constructor(private aspect: number) {}
@@ -36,7 +39,7 @@ export class Shot {
     const r = readPlay(paths, t0, t1, { across: grid ? shot.paint!.angle + (grid.across * Math.PI) / 2 : undefined, square: shot.paint?.angle, pitch: laid, size: opt.size, width: opt.field.width, height: shot.height, lens: shot.poses[0].f });
     if (!r) return { why: 'people' };
     if (!opt.trust && (r.reach < 3 || (r.burst ? r.burst < 2.2 || r.pace < 3 : r.pace < 4.2))) return { why: 'calm' };
-    const dir: 1 | -1 = r.down.x >= 0 ? 1 : -1, start = Math.max(t0, r.snap - 2), end = Math.min(t1, r.end + 0.7), n = (v: number, d = 5) => Number(v.toFixed(d)), doubts: Doubt[] = [];
+    const dir: 1 | -1 = r.down.x >= 0 ? 1 : -1, snap = Math.max(t0, r.snap - REACT), start = Math.max(t0, snap - 2), end = Math.min(t1, r.end + 0.7), n = (v: number, d = 5) => Number(v.toFixed(d)), doubts: Doubt[] = [];
     if (!r.sure.snap) doubts.push('snap'); if (!r.sure.passer) doubts.push('passer'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!r.sure.people) doubts.push('people');
     // Where the ball lies on the pitch, as far as the paint shows it. The rest is filled in later from the other plays (see core/place.ts).
     const along = { x: r.down.x * dir, y: r.down.y * dir }, bx = r.ball.x * along.x + r.ball.y * along.y, by = -r.ball.x * along.y + r.ball.y * along.x, { length: L, width: W } = opt.field, known: View['known'] = {}, at = { x: L / 2, y: W / 2 };
@@ -51,6 +54,6 @@ export class Shot {
       from: { x: n(r.ball.x, 3), y: n(r.ball.y, 3) }, at: { x: n(at.x, 3), y: n(at.y, 3) }, along: { x: n(along.x), y: n(along.y) }, known,
     };
     const tracks = r.actors.map((q, i) => ({ offence: q.team === r.offence, passer: i === r.passer, color: q.color?.map((v) => Math.round(v)) as Color | undefined, points: q.path.pts.filter((p) => p.t >= start - 0.3 && p.t <= end + 0.3).map((p) => ({ t: n(p.t, 3), x: n(p.img.x), y: n(p.img.y), by: p.score ? 'ai' as const : 'guess' as const })) })).filter((q) => q.points.length > 3);
-    return { made: { start: n(start, 3), end: n(end, 3), snap: n(r.snap, 3), dir, view, doubts, tracks, colors: r.sure.teams ? { offence: r.colors[r.offence]!, defence: r.colors[1 - r.offence]! } : undefined } };
+    return { made: { start: n(start, 3), end: n(end, 3), snap: n(snap, 3), dir, view, doubts, tracks, colors: r.sure.teams ? { offence: r.colors[r.offence]!, defence: r.colors[1 - r.offence]! } : undefined } };
   }
 }

@@ -2,7 +2,7 @@
 // matched against where everyone should appear in that frame.
 import { assign, colorGap } from '../core/tracker';
 import type { Pt } from '../core/types';
-import { toGround, toPicture } from './ground';
+import { TALL, toGround, toPicture } from './ground';
 import type { Pose } from './view';
 
 export type Seen = { x: number; y: number; w: number; h: number; score: number; color?: [number, number, number] };
@@ -11,11 +11,17 @@ type Live = Path & { v: Pt; pos: Pt; last: number; hits: number };
 
 const over = (a: Seen, b: Seen) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w > 0 && h > 0 ? (w * h) / Math.min(a.w * a.h, b.w * b.h) : 0; };
 
+/** A box ends below the front foot, but a player stands between both feet. Against 170 places marked by hand the box was too low by 6 % of a person's height in the picture, the same in every play. */
+const LIFT = 0.06;
+function between(low: Pt, pose: Pose, height: number, aspect: number): Pt | null {
+  const g = toGround(low, pose, height, aspect), head = g && toPicture(g, TALL, pose, height, aspect); return head && { x: low.x, y: low.y - LIFT * Math.max(0, low.y - head.y) };
+}
+
 /** Links boxes over time. `reach` keeps far-away crowds out (yards from the camera). */
 export function followPeople(frames: { pose: Pose; seen: Seen[] }[], height: number, aspect: number, reach = 95): Path[] {
   let live: Live[] = []; const done: Live[] = []; let next = 1; const KEEP = 1.1;
   for (const { pose, seen } of frames) {
-    const t = pose.t, dets = seen.filter((d) => d.h > 0.02 && d.y + d.h < 0.99).flatMap((d) => { const img = { x: d.x + d.w / 2, y: d.y + d.h }, g = toGround(img, pose, height, aspect); return g && Math.hypot(g.x, g.y) < reach ? [{ d, img, g }] : []; });
+    const t = pose.t, dets = seen.filter((d) => d.h > 0.02 && d.y + d.h < 0.99).flatMap((d) => { const low = { x: d.x + d.w / 2, y: d.y + d.h }, img = between(low, pose, height, aspect), g = img && toGround(img, pose, height, aspect); return g && Math.hypot(g.x, g.y) < reach ? [{ d, img, g }] : []; });
     const link = (ls: Live[], ds: typeof dets, limit: number) => {
       if (!ls.length || !ds.length) return { ls, ds };
       const want = ls.map((l) => { const dt = t - l.last, k = Math.exp(-dt * 0.4), g = { x: l.pos.x + l.v.x * dt * k, y: l.pos.y + l.v.y * dt * k }; return { g, img: toPicture(g, 0, pose, height, aspect), dt }; });
