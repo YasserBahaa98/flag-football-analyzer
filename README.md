@@ -26,7 +26,7 @@ Open the app and press **Try the demo season**. It has three made-up games, so y
 
 Use Chrome or Edge on a computer for the film work. Reports are made for phones.
 
-1. **Film room.** Add a game, set how many play on each side, and choose the video. The app works through it and adds each play as soon as it is ready. Keep the page open. You can use other pages meanwhile.
+1. **Film room.** Add a game, set how many play on each side, and choose the video. The app works through it and adds each play as soon as it is ready. Keep the page open. You can use other pages meanwhile. After the app has been improved, press **Go through the video again**: new replays take the place of the old ones, and plays you tagged, named or marked stay. The bin next to the game's name deletes a game.
 2. **Say which shirts are yours** when it asks. It then knows your team in the other plays too.
 3. **Check the plays.** Each one lists what the app was unsure about, such as the exact snap or the direction. In **Players**, click someone to say who it is, and fix mistakes with *Join*, *Split* and *Correct by clicking*. In **Field**, yellow lines are drawn over the real video so you can see whether the app understood the ground. In **Tag**, add the throw, catch, flag pull and result: the app does not guess those.
    - **By hand:** you can still mark where a play starts and ends, match 4 spots on the field when the camera stands still, and trace players yourself. **Do it all for me** builds the replay for a play you marked.

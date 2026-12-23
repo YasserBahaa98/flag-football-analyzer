@@ -25,3 +25,9 @@ export function viewMap(v: View): ViewMap {
   };
   cache.set(v, map); return map;
 }
+
+/** The last bit of a run as it lies on the grass, in the picture of time `t`. The camera may have turned since, so every spot is moved along with the ground. Without a known camera there is no line, unless the camera stood still. */
+export function trailAt(points: { t: number; x: number; y: number }[], view: View | undefined, moves: boolean, t: number, secs = 1.2): Pt[] {
+  const l = points.filter((q) => q.t <= t && q.t > t - secs); if (!view) return moves ? [] : l; const m = viewMap(view);
+  return l.flatMap((q) => { const g = m.toField(q, q.t), p = g && m.toImage(g, t); return p ? [p] : []; });
+}

@@ -3,9 +3,11 @@ import { useEffect, useState } from 'preact/hooks';
 import { AutoRun, toPlay, type Skipped, type Step } from '../auto/run';
 import type { Made } from '../auto/make';
 import { viewMap } from '../core/view';
+import { byHand, takeIn } from '../core/again';
 import type { Doubt, Game, Play, Project, Side } from '../core/types';
 import { crowd, lines, type RunLog } from '../auto/log';
 import { clock, download } from './bits';
+import { Icon } from './icons';
 import { edit, editPlay, getProject, href, placeGame } from './store';
 import { DemoSource, VideoSource, type Source } from './source';
 
@@ -36,11 +38,14 @@ export function flipPlay(p: Play) { const o = (s: Side): Side => (s === 'us' ? '
 export function tookSnap(p: Play, id?: string) { p.passerId = id; if (p.auto) { p.auto.told = true; p.auto.doubts = p.auto.doubts.filter((k) => k !== 'passer'); } }
 const swapGame = (id: string) => edit((p) => { const g = p.games.find((q) => q.id === id)!; const { us, them } = g.shirts ?? {}; g.shirts = { us: them, them: us }; g.faces = { us: g.faces?.them, them: g.faces?.us }; p.plays.filter((q) => q.gameId === id && q.auto && !q.tracks.some((k) => k.playerId)).forEach(flipPlay); });
 
-/** Starts on a second copy of the video, so the one on screen stays yours. With a play, only that play is done again. */
-export async function startAuto(game: Game, source: VideoSource, play?: Play) {
+/** Ends the work on a game that is being deleted. */
+export function stopAuto(id: string) { const j = jobs.get(id); j?.run?.cancel(); jobs.delete(id); }
+
+/** Starts on a second copy of the video, so the one on screen stays yours. With a play, only that play is done again. With `again`, the whole video is gone through once more: new replays take the place of the old ones, except where someone has worked on them. */
+export async function startAuto(game: Game, source: VideoSource, play?: Play, again = false) {
   if (jobs.get(game.id)?.run) return; let copy: VideoSource;
   try { copy = await VideoSource.open(source.file); } catch { return set(game.id, { error: 'The video could not be opened a second time.' }); }
-  const proj = getProject(), found: { n: number } = { n: 0 }, away = () => { if (document.hidden) run.log.hidden = true; };
+  const proj = getProject(), old = new Set(again ? proj.plays.filter((p) => p.gameId === game.id && !byHand(p)).map((p) => p.id) : []), found: { n: number } = { n: 0 }, away = () => { if (document.hidden) run.log.hidden = true; };
   /** The game, as soon as its own team is open: you may be looking at the demo season meanwhile. Nothing if the game was deleted. */
   const home = async (): Promise<Game | undefined> => { while (getProject().id !== proj.id && !run.stopped) await new Promise((r) => setTimeout(r, 300)); return getProject().id === proj.id ? getProject().games.find((q) => q.id === game.id) : undefined; };
   const run: AutoRun = new AutoRun({
@@ -53,13 +58,13 @@ export async function startAuto(game: Game, source: VideoSource, play?: Play) {
         const mine = p.tracks.filter((k) => k.playerId || k.points.some((q) => q.by === 'hand')); p.tracks = [...mine, ...made.tracks]; p.view = made.view; p.auto = made.auto; p.offense = made.offense; p.dir = made.dir; p.losX = made.losX; p.passerId = p.passerId && mine.some((k) => k.playerId === p.passerId) ? p.passerId : made.passerId; p.moments.snap ??= made.moments.snap;
       }); edit((p) => { placeGame(p, game.id); }, false); }
       // Plays you cut yourself are left alone.
-      else edit((p) => { if (!p.plays.some((q) => q.gameId === game.id && Math.min(q.end, made.end) - Math.max(q.start, made.start) > 0.5 * Math.min(q.end - q.start, made.end - made.start))) { p.plays.push(made); found.n++; placeGame(p, game.id); } }, false);
+      else edit((p) => { const n = takeIn(p.plays, made, old); if (n) { p.plays = n; found.n++; placeGame(p, game.id); } }, again);
     },
   });
   set(game.id, { run, playId: play?.id }); const { log } = run; document.addEventListener('visibilitychange', away);
   try {
     const r = await run.run(play && { start: play.start, end: play.end });
-    if (!play && await home()) edit((p) => { p.games.find((q) => q.id === game.id)!.searched = true; }, false);
+    if (!play && await home()) edit((p) => { p.games.find((q) => q.id === game.id)!.searched = true; if (found.n) p.plays = p.plays.filter((q) => !old.has(q.id) || byHand(q)); }, again);
     set(game.id, { done: { made: play ? r.made : found.n, skipped: r.skipped }, playId: play?.id, log });
   } catch (e) { set(game.id, (e as Error).name === 'AbortError' ? { done: { made: found.n, skipped: [], stopped: true }, playId: play?.id } : { error: log.error = (e as Error).message, playId: play?.id, log }); }
   document.removeEventListener('visibilitychange', away); copy.dispose();
@@ -76,7 +81,7 @@ function Report({ log }: { log: RunLog }) {
 }
 const left = (s?: number) => (s === undefined ? '' : s < 90 ? `About ${Math.max(5, Math.ceil(s / 5) * 5)} seconds left` : `About ${Math.ceil(s / 60)} minutes left`);
 export function AutoBar({ proj, game, source }: { proj: Project; game: Game; source: Source }) {
-  const job = useJob(game.id), plays = proj.plays.filter((p) => p.gameId === game.id && p.auto).sort((a, b) => a.start - b.start), s = job?.step, first = plays[0];
+  const job = useJob(game.id), own = proj.plays.filter((p) => p.gameId === game.id && byHand(p)).length, plays = proj.plays.filter((p) => p.gameId === game.id && p.auto).sort((a, b) => a.start - b.start), s = job?.step, first = plays[0];
   if (!canAuto(source)) return null;
   const ask = plays.length > 0 && game.shirts && !game.teamKnown;
   return (
@@ -90,6 +95,7 @@ export function AutoBar({ proj, game, source }: { proj: Project; game: Game; sou
             : <><b>No plays could be built from this video.</b> It works best filmed from the side with all the players in the picture. You can cut plays by hand under the video.</>}
             {job.done.skipped.length > 0 && <details style="margin-top:6px"><summary>{job.done.skipped.length} other {job.done.skipped.length === 1 ? 'stretch was' : 'stretches were'} looked at and left out</summary><p class="small muted">If one of these is a real play, mark its start and end yourself, then press "Do it all for me" under Players.</p>{job.done.skipped.map((p) => <div key={p.start}><button class="link num" onClick={() => { source.pause(); void source.seek(p.start); }}>{clock(p.start)}</button> {WHY[p.why]}</div>)}</details>}{job.log && <Report log={job.log} />}</div>
             : !game.searched && !plays.length ? <div class="panel stack"><b>The app can find the plays and build the 3D replays by itself.</b><button class="btn go" onClick={() => startAuto(game, source)}>Find plays for me</button></div> : null}
+      {!job?.run && plays.length > 0 && <div class="row"><button class="btn sm" onClick={() => { if (confirm(`Go through the whole video again?\n\nNew replays take the place of the old ones.${own ? ` The ${own} ${own === 1 ? 'play' : 'plays'} you tagged, named or marked yourself will stay as ${own === 1 ? 'it is' : 'they are'}.` : ''}`)) void startAuto(game, source, undefined, true); }}><Icon n="repeat" s={16} />Go through the video again</button><span class="small muted">Useful after the app has been improved.</span></div>}
       {ask && <div class="panel stack"><b>Which team is {proj.teamName}?</b><div class="row">{(['us', 'them'] as Side[]).map((k) => <button key={k} class="btn team-pick" onClick={() => { if (k === 'them') swapGame(game.id); edit((p) => { p.games.find((g) => g.id === game.id)!.teamKnown = true; }, false); }} aria-label={k === 'us' ? 'First team' : 'Second team'}>{game.faces?.[k] && <img src={game.faces[k]} alt="" width="60" height="80" />}<i style={{ background: `rgb(${game.shirts![k]?.map(Math.round).join(',')})` }} />These shirts</button>)}</div></div>}
     </>
   );

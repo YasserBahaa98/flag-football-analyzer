@@ -6,9 +6,10 @@ import { cameraMoved, getEngine, grayFrame, packGray, suggestTracks, type Progre
 import { clock, Jersey, Modal, outcome, playNumber, playTitle, Seg, who } from './bits';
 import { Thumb } from './charts';
 import { Icon, PlayIcon } from './icons';
-import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, tookSnap, useJob } from './auto';
+import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, stopAuto, tookSnap, useJob } from './auto';
+import { byHand } from '../core/again';
 import { gameFromFile, NEW_GAME, oldAutoName } from '../core/name';
-import { viewMap } from '../core/view';
+import { trailAt, viewMap } from '../core/view';
 import { canUndo, edit, editPlay, go, href, undo, useStore } from './store';
 import { setSource, step, still, useSource, useTime, VideoSource, type Source } from './source';
 
@@ -37,11 +38,19 @@ export function Film({ q }: { q: URLSearchParams }) {
     <>
       <div class="top"><h1>Film room</h1><div class="row">
         <label class="row small muted">Game <select class="in" style="width:auto;max-width:320px" value={game.id} onChange={(e) => go('film', { game: e.currentTarget.value })}>{proj.games.map((g) => <option value={g.id} key={g.id}>{g.name}</option>)}</select></label>
-        <button class="btn sq" aria-label="Change the game's name or date" title="Change the game's name or date" onClick={() => setRenaming(true)}><Icon n="edit" s={18} /></button><button class="btn" onClick={() => setAdding(true)}><Icon n="plus" />Add a game</button></div></div>
+        <button class="btn sq" aria-label="Change the game's name or date" title="Change the game's name or date" onClick={() => setRenaming(true)}><Icon n="edit" s={18} /></button><button class="btn sq" aria-label="Delete this game" title="Delete this game" onClick={() => removeGame(proj, game)}><Icon n="bin" s={18} /></button><button class="btn" onClick={() => setAdding(true)}><Icon n="plus" />Add a game</button></div></div>
       {adding && <GameForm onClose={() => setAdding(false)} />}{renaming && <GameForm game={game} onClose={() => setRenaming(false)} />}
       <Room key={game.id} proj={proj} game={game} playId={q.get('play') ?? undefined} at={q.get('t')} startTab={q.get('step') as Tab | null} />
     </>
   );
+}
+
+/** Deletes a game with everything that belongs to it. The video file itself is never touched. */
+function removeGame(proj: Project, game: Game) {
+  const plays = proj.plays.filter((p) => p.gameId === game.id), n = plays.length, own = plays.filter(byHand).length;
+  if (!confirm(`Delete "${game.name}"${n ? ` with its ${n} ${n === 1 ? 'play' : 'plays'}${own ? `, ${own} of them with your own tags, names or notes` : ''}` : ''}?\n\nThis cannot be undone. Your video file is not touched.`)) return;
+  stopAuto(game.id); setSource(game.id, null);
+  edit((p) => { p.plays = p.plays.filter((q) => q.gameId !== game.id); p.games = p.games.filter((g) => g.id !== game.id); }); go('film');
 }
 
 /** A video chosen before its game exists. It is opened as soon as the new game's page appears. */
@@ -247,7 +256,7 @@ function Stage(o: { source: Source; play?: Play; tab: Tab; sel: string | null; s
         {tab === 'map' && o.pending && <circle cx={o.pending.x * 1000} cy={o.pending.y * H} r={8 * u} fill="#f2c500" stroke="#0b1411" stroke-width={2 * u} />}
         {tab !== 'map' && shown?.tracks.map((k) => {
           const p = spot(k, t); if (!p) return null;
-          const on = k.id === sel, trail = k.points.filter((q) => q.t <= t && q.t > t - 1.2), name = who(proj, k.playerId), label = name ? name.number || name.name.slice(0, 2) : '?';
+          const on = k.id === sel, trail = trailAt(k.points, !map || play!.cameraMoved ? play!.view : undefined, !!play!.cameraMoved, t), name = who(proj, k.playerId), label = name ? name.number || name.name.slice(0, 2) : '?';
           return <g key={k.id} style="cursor:pointer" onClick={(e) => { if (tab === 'track' && o.mode === 'pick') { e.stopPropagation(); o.setSel(k.id); } }}>
             <polyline points={trail.map((q) => `${q.x * 1000},${q.y * H}`).join(' ')} fill="none" stroke={colorOf(k)} stroke-width={2 * u} opacity=".8" />
             <ellipse cx={p.x * 1000} cy={p.y * H} rx={14 * u} ry={5 * u} fill={on ? '#f2c500' : 'transparent'} fill-opacity=".45" stroke={on ? '#f2c500' : colorOf(k)} stroke-width={(on ? 3.4 : 2.2) * u} />
