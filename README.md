@@ -76,7 +76,19 @@ These are middle values: half the errors are bigger. The top speed on a single p
 
 The rules were adjusted on this same game, so expect worse on yours. Low, shaky video without lines works poorly: players are missed and the direction is often a guess. In an edited highlights video of a world championship game, all 24 plays in the first 280 seconds became replays, with 6 to 10 of the 10 players followed. The snap was within about a second of the time judged by eye. The search was adjusted on that same part. On two more minutes that were not used for adjusting, all 9 plays fully or mostly shown became replays, with nothing wrongly added.
 
-**Speed.** On a computer with an RTX 4060 graphics card and 20 cores, a 9:27 game took 9:34 and gave 46 replays. After that the position maths was made 3 to 4.5 times faster and spread over up to 8 cores, and the graphics card got a faster way of running that is only used where it proves itself; the new time has not been measured yet. Measured on a 4-core computer without a graphics card, on 30 seconds of edited highlights that are nearly all play: 281 seconds, down from 439 before the last speed work. (The search now finds more plays in such videos, so building them all takes longer.) Reading the video, which used to hold back computers with a graphics card, is about 8 times faster.  After each run, open **Speed report** under the result to see how long every step took, and download it to share. It holds times, computer type and counts, never video, pictures or names.
+**Measured by hand, on plays the app was not tuned on.** Five plays of a world championship game, 5 a side, were marked by hand and kept aside. The version before looked for the ball only around the snap:
+
+| What | Before | Now |
+|---|---|---|
+| Moments where the right figure stands for a player | 95.2 % | 95.3 % |
+| Typical distance from the real place | 0.64 yd | 0.19 yd |
+| Two players swapped | 14 times | 4 times |
+| Typical error of the snap | 0.20 s | 0.03 s |
+| Moments where the ball is with the right person or in the right place | 40 % | 69 %, then 75 % |
+
+The last number went from 69 to 75 % after a mistake that this same test brought to light was put right, so 69 % is the fair one. Throws were found in 4 of 5 plays. On six harder plays that *were* used for tuning, the right figure went from 78 to 89 % of the moments and the ball from 31 to 90 %. All of this is one game with painted lines and a good camera spot, and five plays are few. Expect less on other videos.
+
+**Speed.** On a computer with an RTX 4060 graphics card and 20 cores, a 9:27 game takes 4:29, down from 9:34 before the speed work. That was measured before the app looked for the ball; the search for the ball adds time that has not been measured on a graphics card yet. Measured on a 4-core computer without a graphics card, on 30 seconds of edited highlights that are nearly all play: 281 seconds, down from 439 before the last speed work. (The search now finds more plays in such videos, so building them all takes longer.) Reading the video, which used to hold back computers with a graphics card, is about 8 times faster.  After each run, open **Speed report** under the result to see how long every step took, and download it to share. It holds times, computer type and counts, never video, pictures or names.
 
 **Graphics cards.** Before using a graphics card, the app looks at a test picture with known people in it. If the answer is wrong, it tries a more precise version of the AI, and then the processor.
 
@@ -84,7 +96,7 @@ The rules were adjusted on this same game, so expect worse on yours. Low, shaky 
 
 - The place on the pitch comes from painted sidelines, yard lines and end lines. Where they do not show, it is worked out from the other plays, or is a guess, and the play says so.
 - Players are often lost before a play ends, mostly because the camera has turned away from them. They then wait where they were last seen, with a **dark label**. Short gaps are filled with a likely path, drawn dashed.
-- The ball is found while it is in the air, not in someone's hands. A ball that bounces off the receiver is read as incomplete when that can be seen; if the app got it wrong, press **It was dropped** under **The ball**. Handing the ball over is not seen. Without a throw the ball stays with the passer, and the play says so. Clicking a player there says who caught it or ran with it.
+- The ball is found while it is in the air, not in someone's hands. A ball that bounces off the receiver is read as incomplete when that can be seen; if the app got it wrong, press **It was dropped** under **The ball**. Handing the ball over is not seen. Without a throw the ball stays with the passer, and the play says so. Clicking a player there says who caught it or ran with it. What the app read counts in the numbers only after you press **That's right** or correct it.
 - Videos that a browser can only read by jumping, and slow computers without a graphics card, skip the search for the ball. The **Speed report** says so.
 - Room and "who was open" need at least as many defenders followed as receivers.
 - Body technique, such as throwing motion or footwork, is not analysed.

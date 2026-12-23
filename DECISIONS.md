@@ -10,7 +10,7 @@
 
 **A turning camera is followed, not refused.** At first any camera movement hid the yards. Now the app measures how the camera turned and zoomed from the background, picture by picture. See "Doing it all by itself" below. Matching the field by hand still needs a still camera.
 
-**The ball is not detected.** It is a few pixels wide and blurred. Marking the throw and catch takes two key presses and is right. Until then the ball rests in front of the centre, goes to whoever took the snap and is hidden 2.5 seconds later, when most throws have gone. The replay says why it is not shown, and one click on a player says who had it.
+**The ball was not detected in v1.** It is a few pixels wide and blurred, so throws and catches were marked by hand. That still works, and what a person says always wins, but the app now looks for the ball itself: see "Finding the ball" below.
 
 **Distance ignores standing still.** Tracking shake alone added 18% to distances at first. Distance is now counted in 0.3 second strides above a walking drift, and smoothing adapts to how shaky a track is.
 
@@ -72,6 +72,10 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 **Finding the ball.** A football in such a video is a blurred speck of about ten points, and general AIs miss it most of the time in the air. So a small AI (0.7 million weights, 2.9 MB) was trained for just this. It sees three pictures in a row, laid on top of each other so that the grass stands still, and marks what could be a ball. It names about a dozen places in every picture, and most are wrong: shoes, gloves, painted marks. That is fine, because the next step is strict.
 
 **A throw has to obey gravity.** Only spots that cross the picture fast on one smooth curve count as a flight. Then every pair of players is tried: with both places known, the ball's height is known all along the way, and only the right two people give a curve that falls the way things fall. Last, the flights must make a chain: only who caught the last one can throw the next. This gives the snap, the passer, the throw, the catch and the receiver together. A strong throw that ends where nobody is was an incomplete pass.
+
+**Only one pass forward, and from behind the line.** After a catch the ball often flies on, tossed back or to the referee. The throw is therefore the last one that left from behind the line; whatever follows is not the pass. A throw is called certain only if the snap was seen flying to the thrower, nothing else could be the throw, and the curve fits closely. Otherwise the play says so.
+
+**What the app read does not count until somebody agrees.** Results read from the ball are shown in the replay, but stay out of all statistics and advice until a person presses "That's right", corrects them, or adds the yards.
 
 **What the ball AI learned from.** Footballs in Open Images (boxes CC BY 4.0, pictures CC BY 2.0), two flag football videos that their owner gave to the public (CC0), and balls pasted into them. No match video from a user of this app was used.
 
