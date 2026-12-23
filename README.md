@@ -100,10 +100,11 @@ The last number went from 69 to 75 % after a mistake that this same test brought
 | Catch | 11 of 13 | 28 of 33 |
 | Complete, incomplete or intercepted | 11 of 13 | 24 of 33 |
 | Everything right | 9 of 13 | 23 of 33 |
+| The marker is on the real runner when the play ends (completed passes) | 8 of 10 | 16 of 22 |
 | Flag pull within half a second | 4 of 7 | 9 of 15 |
 | Who pulled it | 3 of 7 | 7 of 15 |
 
-A dropped pass is often shown as caught: look at those plays first. A play with no throw counts as right when the app shows no throw either. The 13 plays happen to be easier ones than the other 33.
+A dropped pass is often shown as caught (6 of 7 times in these plays). In 4 of those 6 the replay asks **Was it dropped?**, because everybody stopped right after; it also asks after a few real catches. A play with no throw counts as right when the app shows no throw either. The 13 plays happen to be easier ones than the other 33.
 
 **Speed.** On a computer with an RTX 4060 graphics card and 20 cores, a 9:27 game takes 4:29, down from 9:34 before the speed work. That was measured before the app looked for the ball; the search for the ball adds time that has not been measured on a graphics card yet. Measured on a 4-core computer without a graphics card, on 30 seconds of edited highlights that are nearly all play: 281 seconds, down from 439 before the last speed work. (The search now finds more plays in such videos, so building them all takes longer.) Reading the video, which used to hold back computers with a graphics card, is about 8 times faster.  After each run, open **Speed report** under the result to see how long every step took, and download it to share. It holds times, computer type and counts, never video, pictures or names.
 

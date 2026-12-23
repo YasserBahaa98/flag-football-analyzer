@@ -25,6 +25,7 @@ const info = (over: Partial<Play> = {}): PlayInfo => {
 };
 describe('Showing how the play ended', () => {
   it('shows a pull the app saw, but leaves the stored play alone', () => { const i = info(), w = withEnding(i, field); expect(w.ending).toBe('pull'); expect(w.play.pullerId).toBe('p'); expect(i.play.pullerId).toBeUndefined(); expect(i.play.moments.pull).toBeUndefined(); });
+  it('does not guess a pull when the ball was perhaps dropped', () => { const i = info(); i.play.auto!.saw!.dead = true; expect(withEnding(i, field)).toBe(i); });
   it('never overrules what a person said', () => { const i = info({ moments: { snap: 0, throw: 0.7, catch: 1, pull: 3 }, pullerId: 'm' }); expect(withEnding(i, field)).toBe(i); const other = info({ targetId: 'q' }); expect(withEnding(other, field)).toBe(other); });
   it('says the end zone when the runner got there first', () => { const i = info(); const w = withEnding(i, { ...field, length: 50 }); expect(w.ending).toBe('goal'); expect(w.play.moments.pull).toBeUndefined(); });
   it('does not talk about the end zone when nobody knows where it is', () => { const i = info(); i.play.auto!.doubts = ['yards']; expect(withEnding(i, { ...field, length: 50 }).ending).toBe('pull'); });

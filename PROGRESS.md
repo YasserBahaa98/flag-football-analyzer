@@ -20,7 +20,7 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Clearer replays and care for the graphics card:** the camera stays from play to play and no longer stutters at the sideline. Players lunge, dodge, stumble and celebrate, with signs for a missed flag, a runner who got past and the flag pull. The app guesses the flag pull, with a question mark until a coach agrees. Catches in the air no longer cut the receiver off. Rules for the graphics card are in `src/core/care.ts`.
 
-Checked: 156 unit tests, 71 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
+Checked: 161 unit tests, 71 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
 
 ## Not tested
 The search for the ball on a real graphics card (it failed on the first one tried, and was put right with an imitated card that shows the same fault; its speed is still unknown), smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, the recorded way of running on a real graphics card, HEVC video, full-length game files, yards on a real measured field, real coaches using it.

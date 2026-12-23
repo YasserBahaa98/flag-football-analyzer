@@ -27,7 +27,7 @@ const hueGap = (a?: number[], b?: number[]) => {
 };
 /** How different two shirts are, on the scale of colorGap. Brightness counts for a third: one shirt gets lighter and darker with
  *  shade, white sleeves and numbers, while its colour stays. Black against white is still far apart. */
-const shirtGap = (a: number[], b: number[]) => { const l = (a[0] + a[1] + a[2] - b[0] - b[1] - b[2]) / 3; return Math.hypot(...[0, 1, 2].map((k) => a[k] - b[k] - l * (2 / 3))) / 255; };
+export const shirtGap = (a: number[], b: number[]) => { const l = (a[0] + a[1] + a[2] - b[0] - b[1] - b[2]) / 3; return Math.hypot(...[0, 1, 2].map((k) => a[k] - b[k] - l * (2 / 3))) / 255; };
 
 /** Which of two shirts this is: 0, 1, or undefined when it lies between them or is something else. Hue and brightness-free colour both count, so a washed-out shirt far away still tells. */
 function whose(c: number[], c0: number[], c1: number[]): 0 | 1 | undefined {
@@ -84,7 +84,7 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   const alike = (a: (typeof cand)[0]) => cand.filter((b) => b !== a && hueGap(a.color, b.color) < 0.2).length, odd = new Map(cand.map((a) => [a, cand.length >= 8 && ((alike(a) < 2 && a.moved < 3 + a.noise) || (!alike(a) && a.moved < 9)) ? 1.6 : 0]));
   for (let i = cand.length; i-- > 0 && cand.length > 8;) if (odd.get(cand[i])) cand.splice(i, 1);
   // A referee walks along the sideline and never sets foot inside; a receiver out wide does within a step or two.
-  const outside = (a: (typeof placed)[0]) => { if (!opt.pitch) return false; const { across: c, near, far } = opt.pitch, l = a.line.filter((q) => q.t < snap + 4), inn = l.map((q) => { const v = q.x * c.x + q.y * c.y; return Math.min(v - near, far - v); }).sort((x, y) => x - y); return inn.length > 5 && inn[Math.floor(inn.length * 0.95)] < 0.2; };
+  const outside = (a: (typeof placed)[0]) => { if (!opt.pitch) return false; const { across: c, near, far } = opt.pitch, l = a.line.filter((q) => q.t < snap + 4), inn = l.map((q) => { const v = q.x * c.x + q.y * c.y; return Math.min(v - near, far - v); }).sort((x, y) => x - y); return inn.length > 5 && inn[inn.length >> 1] < 0 && inn[Math.floor(inn.length * 0.95)] < 0.6; };
   // Too many? Keep those nearest the action who were there throughout. A quarterback may hardly move, so running counts only a little.
   const worth = (a: (typeof cand)[0]) => Math.min(a.moved - a.noise, 4) * 0.45 + Math.min(1, a.share) * 3 - Math.max(0, Math.hypot(a.p!.d * (a.p!.d < 0 && Math.abs(a.p!.r) < 5 ? 0.35 : 0.75), a.p!.r) - 4) * 0.42 - (odd.get(a) ?? 0) - (outside(a) ? 2.5 : 0); let players = cand.sort((a, b) => worth(b) - worth(a)).slice(0, opt.size * 2); if (players.length < Math.max(6, opt.size)) return null;
   ball = { x: ball.x, y: ball.y };
@@ -109,7 +109,7 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
     const back = players.reduce((n, _, i) => n + ((deep[i] < cut) === (shirtGap(cols[i], c0) <= shirtGap(cols[i], c1)) ? 1 : -1), 0) > 0;
     // A washed-out shirt between the two counts for the side they line up on. Being on the wrong side makes a player less likely,
     // and so does turning up only after the snap: that is often somebody already counted, lost and found again.
-    const past = (a: (typeof placed)[0]) => (back ? 1 : -1) * (wears(a.color) ? 1 : -1) * (a.p!.d - cut), own = new Map(placed.flatMap((a) => (a.p ? [[a, wears(a.color) ?? a.p.d < cut === back] as const] : []))), late = (a: (typeof placed)[0]) => a.path.pts[0].t > snap + 0.2, fits = (a: (typeof placed)[0]) => worth(a) - (late(a) ? 3 : 0) - (wears(a.color) === undefined ? 1 : Math.min(3, Math.max(0, past(a) - 1) * 0.5));
+    const past = (a: (typeof placed)[0]) => (back ? 1 : -1) * (wears(a.color) ? 1 : -1) * (a.p!.d - cut), own = new Map(placed.flatMap((a) => (a.p ? [[a, wears(a.color) ?? a.p.d < cut === back] as const] : []))), late = (a: (typeof placed)[0]) => a.path.pts[0].t > snap + 0.2, fits = (a: (typeof placed)[0]) => worth(a) - (late(a) ? 3 : 0) - (outside(a) ? 2 : 0) - (wears(a.color) === undefined ? 1 : Math.min(3, Math.max(0, past(a) - 1) * 0.5));
     const pool = placed.filter((a) => a.p && (cand.includes(a) || (a.share > 0.15 && !late(a) && a.p.r > lo && a.p.r < hi && Math.abs(a.p.d - cut) < 16 && a.p.d < cut === (own.get(a) === back))));
     players = [true, false].flatMap((w) => pool.filter((a) => own.get(a) === w).sort((a, b) => fits(b) - fits(a)).slice(0, opt.size));
     // One person lost and found again is still one player.

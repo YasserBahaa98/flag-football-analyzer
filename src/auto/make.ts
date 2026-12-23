@@ -8,10 +8,11 @@ import { flights, moving, type Look, type Spot } from './flight';
 import { segments } from './lines';
 import { fill, followPeople, type Seen } from './people';
 import { readPull, type Pull } from './pull';
-import { readPlay } from './reading';
+import { readPlay, shirtGap } from './reading';
+import { runsOn, wentDead } from './runner';
 import { readBall } from './throws';
 import { CameraFollower } from './view';
-import { at as where } from '../core/motion';
+import { at as where, smooth } from '../core/motion';
 
 type Color = [number, number, number];
 export type Made = {
@@ -20,7 +21,7 @@ export type Made = {
   tracks: { offence: boolean; passer: boolean; /** Who the ball was thrown to. */ target?: boolean; /** Who seems to have pulled the flag. */ puller?: boolean; color?: Color; points: TrackPoint[] }[];
   colors?: { offence: Color; defence: Color };
   /** Set when the ball was looked for. Without a throw, none was seen. */
-  ball?: { throw?: number; catch?: number; result?: 'complete' | 'interception' | 'incomplete'; /** When a defender seems to have pulled the runner's flag; `by` is a number in the list of players. */ pull?: Pull };
+  ball?: { throw?: number; catch?: number; result?: 'complete' | 'interception' | 'incomplete'; /** Everybody stopped right after the catch. */ dead?: boolean; /** When a defender seems to have pulled the runner's flag; `by` is a number in the list of players. */ pull?: Pull };
 };
 export type Outcome = { made: Made } | { why: 'short' | 'ground' | 'people' | 'calm' };
 
@@ -58,6 +59,10 @@ export class Shot {
       passer = b.passer ?? passer; target = b.target; seenSnap = b.snap; if (b.throw !== undefined && b.catch! < t1) ball = { throw: b.throw, catch: b.catch, result: b.result };
       if (b.passer !== undefined) r.sure.passer = !!b.known || (r.sure.passer && b.passer === r.passer); if (b.snap !== undefined && b.saw) r.sure.snap = true;
     }
+    if (ball?.result === 'complete' && target !== undefined && r.sure.teams) {
+      const mine = r.actors[target].team, ours = r.colors[mine], theirs = r.colors[1 - mine], late = ours && theirs ? quiet(() => runsOn(r.actors, target!, ball!.catch!, paths, (p) => !!p.color && shirtGap(p.color, ours) < shirtGap(p.color, theirs))) : null;
+      if (late) for (const [i, p] of [[target, late.runner], [late.mate, late.other]] as const) { const path = fill(p, posed, shot.height, this.aspect); r.actors[i] = { ...r.actors[i], path, line: smooth(path.pts.map((z) => ({ t: z.t, ...z.g }))) }; }
+    }
     // Who runs with the ball when it is over? Whoever caught it, or the passer when no throw was seen.
     let pull: Pull | undefined; const people = r.actors.map((q) => ({ line: q.line, offence: q.team === r.offence }));
     if (ball && ball.result !== 'incomplete') {
@@ -80,6 +85,7 @@ export class Shot {
     };
     const tracks = r.actors.map((q, i) => ({ offence: q.team === r.offence, passer: i === passer, target: i === target, puller: i === pull?.by, color: q.color?.map((v) => Math.round(v)) as Color | undefined, points: q.path.pts.filter((p) => p.t >= start - 0.3 && p.t <= end + 0.3).map((p) => ({ t: n(p.t, 3), x: n(p.img.x), y: n(p.img.y), by: p.score ? 'ai' as const : 'guess' as const })) })).filter((q) => q.points.length > 3);
     if (ball?.throw !== undefined) { ball = { ...ball, throw: n(ball.throw, 3), catch: n(ball.catch!, 3) }; if (!tracks.some((q) => q.target)) { ball = {}; pull = undefined; } }
+    if (ball?.result === 'complete' && target !== undefined && wentDead(people.map((p) => p.line), target, ball.catch!)) ball = { ...ball, dead: true };
     if (ball && pull && tracks.some((q) => q.puller)) ball = { ...ball, pull: { ...pull, t: n(pull.t, 3) } };
     return { made: { ball, start: n(start, 3), end: n(end, 3), snap: n(snap, 3), dir, view, doubts, tracks, colors: r.sure.teams ? { offence: r.colors[r.offence]!, defence: r.colors[1 - r.offence]! } : undefined } };
   }

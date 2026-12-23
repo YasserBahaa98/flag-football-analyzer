@@ -68,7 +68,7 @@ export type View = {
   known?: { x?: 'paint' | 'camera' | 'plays'; y?: 'paint' | 'camera' | 'plays'; grid?: boolean };
 };
 /** What the app read from the ball in the video. The play starts out with the same values; where it says something else now, a person changed it. */
-export type Saw = { snap?: number; throw?: number; catch?: number; targetId?: string; result?: Result; /** When the flag came off, and who pulled it. */ pull?: number; pullerId?: string };
+export type Saw = { snap?: number; throw?: number; catch?: number; targetId?: string; result?: Result; /** When the flag came off, and who pulled it. */ pull?: number; pullerId?: string; /** Everybody stopped right after the catch, so perhaps the ball was dropped. */ dead?: boolean };
 /** What the app worked out by itself and is not certain about. */
 export type Doubt = 'snap' | 'passer' | 'teams' | 'way' | 'yards' | 'people' | 'ball';
 

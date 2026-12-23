@@ -91,9 +91,11 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **A leap is not a step back.** Someone who jumps for the ball has their feet higher in the picture, which looks like shooting three yards away. The path was cut there, so the receiver was lost right after a jumping catch. Where a path would be cut, the app now first checks whether a leap explains it. Doing this everywhere bent ordinary running and made players much worse, so it is only done at those places.
 
+**The runner runs on.** When four people meet at a catch, the player tracker may go on with the wrong teammate. If the "catcher" then stands still where a teammate vanished, and somebody in the same shirt runs out of that spot, the two are changed back.
+
 **The flag pull is a guess and says so.** The flag is too small to see. The app looks for the moment a defender reaches the runner and the runner then slows down. That finds the moment a little more than half of the time, and the right defender less than half. So it is shown with a question mark, never stored as a fact and never counted before a person agrees.
 
-**What did not work for dropped passes.** The spots where the ball AI sees a ball after the catch look the same for caught and dropped passes, because a caught ball is carried and tossed around as well.
+**What did not work for dropped passes.** The spots where the ball AI sees a ball after the catch look the same for caught and dropped passes, because a caught ball is carried and tossed around as well. What does help a little is that everybody slows down at once when the play is dead. That also happens after touchdowns and quick flag pulls, so the app only asks and does not decide.
 
 **Players who come back are matched for the whole play at once.** The camera follows the ball, so receivers leave the picture and return seconds later. Every loose piece is given to the player it fits best, or to nobody, by comparing all possible ways to share them out: where each was heading, how fast they would have had to run, the shirt, and whether they would have been in the picture all along.
 

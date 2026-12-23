@@ -17,7 +17,7 @@ export function withEnding(info: PlayInfo, f: Field): PlayInfo {
   if (runner && runner.side === p.offense && p.result === 'complete' && p.moments.catch !== undefined && !p.auto!.doubts.includes('yards')) {
     const goal = p.dir > 0 ? f.length - f.endzone : f.endzone, inside = between(runner.path, p.moments.catch, stop).find((q) => (q.x - goal) * p.dir >= 0.3); if (inside) return keep({ ...info, ending: 'goal', play: { ...p, touchdown: true } });
   }
-  if (!pulled || !info.players.some((q) => q.id === pulled) || !runner || info.players.find((q) => q.id === pulled)!.side === runner.side) return keep(info);
+  if (!pulled || s.dead || !info.players.some((q) => q.id === pulled) || !runner || info.players.find((q) => q.id === pulled)!.side === runner.side) return keep(info);
   return keep({ ...info, ending: 'pull', play: { ...p, pullerId: pulled, moments: { ...p.moments, pull: s.pull } } });
 }
 const idOf = (p: Play, id: string) => p.tracks.find((k) => k.id === id)?.playerId ?? id;
