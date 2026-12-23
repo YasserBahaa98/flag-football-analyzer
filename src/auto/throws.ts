@@ -1,0 +1,82 @@
+// Turns the flights of the ball into football: who snapped, who threw, who caught, and when.
+import { at, type Sample } from '../core/motion';
+import type { Pt } from '../core/types';
+import type { Flight } from './flight';
+
+/** Someone in the play, with where they were on the ground (yards from the camera). */
+export type Hand = { line: Sample[]; offence: boolean };
+/** What the ball tells about a play. The people are numbers in the list that was given. */
+export type BallRead = { snap?: number; /** The snap itself was seen flying. */ saw: boolean; passer?: number; throw?: number; catch?: number; target?: number; result?: 'complete' | 'interception' };
+/** One flight between two people. `cost` is about how far, in yards, the ball strays from a real throw between them. */
+export type Leg = { start: number; land: number; by: number; to: number; cost: number; flight: Flight };
+
+const G = 10.7;
+const here = (h: Hand, t: number) => at(h.line, t, 0.6);
+
+/**
+ * How well a flight fits as a throw from `a` at `t0` to `b` at `t1`. Both places are known, so the ball's distance is known all
+ * the way, and with it its height at every spot: only the right two people give a curve that falls the way things fall.
+ */
+function fits(f: Flight, a: Pt, b: Pt, t0: number, t1: number, height: number): { off: number; up: number; down: number } {
+  const T = t1 - t0, z: number[][] = []; let side = 0;
+  for (const d of f.dots) {
+    const u = (d.t - t0) / T, x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u, far = Math.hypot(x, y); let w = d.a - Math.atan2(x, y); if (w > Math.PI) w -= 2 * Math.PI; if (w < -Math.PI) w += 2 * Math.PI;
+    side += Math.min(4, (w * far) ** 2); z.push([d.t - t0, height + far * Math.tan(d.e) + (G / 2) * (d.t - t0) * (d.t - t1)]);
+  }
+  // Without its fall the height runs in a straight line from one pair of hands to the other.
+  const n = z.length, mt = z.reduce((s, q) => s + q[0], 0) / n, mz = z.reduce((s, q) => s + q[1], 0) / n, tt = z.reduce((s, q) => s + (q[0] - mt) ** 2, 0), k = z.reduce((s, q) => s + (q[0] - mt) * (q[1] - mz), 0) / (tt || 1), up = mz - k * mt, down = mz + k * (T - mt);
+  const bend = z.reduce((s, q) => s + Math.min(4, (q[1] - up - k * q[0]) ** 2), 0); return { off: Math.sqrt((side + bend) / n), up, down };
+}
+/** Hands are between the knees and well above the head. */
+const reach = (z: number, low: number, high: number) => (z < low ? low - z : z > high ? z - high : 0);
+
+/** Every pair of people a flight fits, best first. */
+export function legsOf(f: Flight, people: Hand[], height: number): Leg[] {
+  const l: Leg[] = [];
+  people.forEach((p, by) => people.forEach((q, to) => {
+    if (by === to || !p.offence) return; let best: Leg | null = null;
+    for (let d0 = 0; d0 <= 0.33; d0 += 0.06) for (let d1 = 0; d1 <= 0.33; d1 += 0.06) {
+      const start = f.from - d0, land = f.to + d1, a = here(p, start), b = here(q, land); if (!a || !b) continue; const far = Math.hypot(b.x - a.x, b.y - a.y), v = far / (land - start); if (far < 2 || v > 32 || v < 4) continue;
+      const { off, up, down } = fits(f, a, b, start, land, height), cost = off + reach(up, 0.1, 2.6) * 0.7 + reach(down, 0.1, 3) * 0.7 + (d0 + d1) * 0.5 + Math.max(0, v - 24) * 0.05;
+      if (!best || cost < best.cost) best = { start, land, by, to, cost, flight: f };
+    }
+    if (best && best.cost < 1.3) l.push(best);
+  }));
+  return l.sort((a, b) => a.cost - b.cost);
+}
+
+/** A flight this strong is worth nothing either way; and how much every yard off a real throw takes away. */
+const EVEN = 5.5, YARD = 5;
+/** Defenders stand right beside the receivers but catch only one pass in twenty or so. */
+const RARE = 3;
+/**
+ * The course of the ball: the snap flies to whoever throws next, and only who caught the last one can throw. Of all chains of
+ * flights that obey this, the one with the most behind it wins. Empty when nothing in the pictures is good enough.
+ */
+export function course(found: Flight[], people: Hand[], o: { snap: number; end: number; height: number; /** Which way the offence goes. */ down: Pt }): Leg[] {
+  const legs = found.filter((f) => f.from > o.snap - 0.8 && f.to < o.end + 0.3).slice(0, 8).flatMap((f) => legsOf(f, people, o.height)).sort((a, b) => a.start - b.start);
+  // The snap is expected: right after the start, a few yards back. It is short, so it cannot be as strong as a long pass.
+  const worth = (l: Leg) => Math.min(l.flight.score, 18) + (isSnap(l, people, o.snap, o.down) ? 4 : 0) - (people[l.to].offence ? 0 : RARE) - EVEN - l.cost * YARD;
+  let best: { w: number; l: Leg[] } = { w: 0, l: [] };
+  const go = (from: number, holder: number | null, w: number, l: Leg[]) => {
+    if (w > best.w) best = { w, l: [...l] }; if (l.length === 4) return;
+    for (let i = from; i < legs.length; i++) { const q = legs[i]; if ((holder !== null && q.by !== holder) || (l.length && q.start < l[l.length - 1].land + 0.1)) continue; const g = worth(q); if (g < -2) continue; l.push(q); if (people[q.to].offence) go(i + 1, q.to, w + g, l); else if (w + g > best.w) best = { w: w + g, l: [...l] }; l.pop(); }
+  };
+  go(0, null, 0, []); return best.l;
+}
+const backOf = (l: Leg, people: Hand[], down: Pt) => { const a = here(people[l.by], l.start), b = here(people[l.to], l.land); return a && b ? (a.x - b.x) * down.x + (a.y - b.y) * down.y : 0; };
+const isSnap = (l: Leg, people: Hand[], snap: number, down: Pt) => Math.abs(l.start - snap) < 0.7 && l.land - l.start < 0.9 && people[l.to].offence && backOf(l, people, down) > 2;
+/** Who an intercepted pass was for: the teammate next to whom the interceptor stood, closer than any other defender. */
+function meant(l: Leg, people: Hand[]): number | undefined {
+  const c = here(people[l.to], l.land)!, gap = (p: Pt | null, q: Pt | null) => (p && q ? Math.hypot(p.x - q.x, p.y - q.y) : Infinity); let best: number | undefined, near = Infinity;
+  people.forEach((p, i) => { if (!p.offence || i === l.by) return; const a = here(p, l.land), d = gap(a, c), other = Math.min(...people.map((q, k) => (q.offence || k === l.to ? Infinity : gap(here(q, l.land), a)))), g = d + (other < d ? 20 : 0); if (g < near) { near = g; best = i; } }); return best;
+}
+/** The hands let go a moment after the ball leaves the ground. */
+const LIFT = 0.05;
+
+export function readBall(found: Flight[], people: Hand[], o: { snap: number; end: number; height: number; down: Pt }): BallRead {
+  const legs = course(found, people, o), snap = legs[0] && isSnap(legs[0], people, o.snap, o.down) ? legs[0] : undefined, main = legs.slice(snap ? 1 : 0).pop();
+  const start = snap ? snap.start - LIFT : legs[0] && legs[0].start < o.snap + 0.2 ? legs[0].start - 0.5 : undefined;
+  if (!main) return { saw: !!snap, snap: start, passer: snap?.to };
+  return { saw: !!snap, snap: start, passer: main.by, throw: main.start, catch: main.land, target: people[main.to].offence ? main.to : meant(main, people), result: people[main.to].offence ? 'complete' : 'interception' };
+}

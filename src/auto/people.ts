@@ -56,7 +56,7 @@ function feet(p: Path, frames: { pose: Pose }[], height: number, aspect: number)
   }) };
 }
 /** Short disappearances are bridged from one sighting to the next, leaving and arriving at about the speed the person had. These places are marked as not seen. */
-function fill(p: Path, frames: { pose: Pose }[], height: number, aspect: number): Path {
+export function fill(p: Path, frames: { pose: Pose }[], height: number, aspect: number): Path {
   return { ...p, pts: p.pts.flatMap((q, i) => {
     const o = p.pts[i + 1]; if (!o || o.t - q.t < 0.22) return [q];
     const T = o.t - q.t, w = { x: (o.g.x - q.g.x) / T, y: (o.g.y - q.g.y) / T }, near = (v: Pt) => { const x = v.x - w.x, y = v.y - w.y, k = Math.min(0.6, 1.5 / (Math.hypot(x, y) * T + 1e-6)) * Math.min(1, Math.max(0, (8 - Math.hypot(w.x, w.y)) / 3)); return { x: x * k * T, y: y * k * T }; }, a = near(tip(p.pts.slice(0, i + 1), true).v), b = near(tip(p.pts.slice(i + 1), false).v);

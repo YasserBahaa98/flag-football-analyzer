@@ -3,6 +3,7 @@
 import { at, smooth, type Sample } from '../core/motion';
 import { readSnap } from '../core/snap';
 import type { Pt } from '../core/types';
+import { comeback } from './comeback';
 import { follows, type Path } from './people';
 
 export type Actor = { path: Path; line: Sample[]; team: 0 | 1; sure: number; color?: [number, number, number] };
@@ -28,6 +29,14 @@ const hueGap = (a?: number[], b?: number[]) => {
  *  shade, white sleeves and numbers, while its colour stays. Black against white is still far apart. */
 const shirtGap = (a: number[], b: number[]) => { const l = (a[0] + a[1] + a[2] - b[0] - b[1] - b[2]) / 3; return Math.hypot(...[0, 1, 2].map((k) => a[k] - b[k] - l * (2 / 3))) / 255; };
 
+/** Which of two shirts this is: 0, 1, or undefined when it lies between them or is something else. Hue and brightness-free colour both count, so a washed-out shirt far away still tells. */
+function whose(c: number[], c0: number[], c1: number[]): 0 | 1 | undefined {
+  const flat = (q: number[]) => { const l = ((q[0] + q[1] + q[2]) / 3) * (2 / 3); return q.map((v) => (v - l) / 255); }, hue = (q: number[]) => { const m = (q[0] + q[1] + q[2]) / 3 || 1; return [(q[0] - q[1]) / m, (q[1] - q[2]) / m]; };
+  const along = (p: number[], a: number[], b: number[]) => { let n = 0, d = 0; p.forEach((v, k) => { n += (v - a[k]) * (b[k] - a[k]); d += (b[k] - a[k]) ** 2; }); return { u: d ? n / d : 0.5, d: Math.sqrt(d) }; };
+  const x = along(flat(c), flat(c0), flat(c1)), y = along(hue(c), hue(c0), hue(c1)), u = y.d > 0.2 ? (x.u + y.u) / 2 : x.u;
+  return Math.abs(u - 0.5) < 0.06 || Math.min(shirtGap(c, c0), shirtGap(c, c1)) > x.d ? undefined : u < 0.5 ? 0 : 1;
+}
+
 /** The shirt someone wore around the snap. Later on, two people who cross may swap places in what was followed. */
 const shirtAt = (p: Path, t: number): [number, number, number] | undefined => { const l = p.pts.filter((q) => q.color && q.t > t - 1 && q.t < t + 1.5).map((q) => q.color!); return l.length > 3 ? [med(l.map((c) => c[0])), med(l.map((c) => c[1])), med(l.map((c) => c[2]))] : p.color; };
 
@@ -40,7 +49,7 @@ function lastRun(speeds: number[][], b: number): number {
 }
 
 /** `across` is the direction of the yard lines when paint shows it; `size` is the most players a side. */
-export function readPlay(paths: Path[], from: number, to: number, opt: { across?: number; /** Paint runs this way or square to it, but which is not known. */ square?: number; /** The sidelines, as distances from the camera along `across`. */ pitch?: { across: Pt; near: number; far: number }; size: number; width: number; height: number; lens: number }): Reading | null {
+export function readPlay(paths: Path[], from: number, to: number, opt: { across?: number; /** Paint runs this way or square to it, but which is not known. */ square?: number; /** The sidelines, as distances from the camera along `across`. */ pitch?: { across: Pt; near: number; far: number }; size: number; width: number; height: number; lens: number; /** Was this place on the ground in the picture then? */ inView?: (g: Pt, t: number) => boolean; /** Fills the time someone was away. */ bridge?: (p: Path) => Path }): Reading | null {
   const all = paths.filter((p) => p.pts[p.pts.length - 1].t - p.pts[0].t > 1).map((path) => ({ path, line: smooth(path.pts.map((q) => ({ t: q.t, ...q.g }))) }));
   /** How shaky a place that far from a camera that low is, in yards. */
   const shaky = (q: Pt) => ((q.x * q.x + q.y * q.y) / (opt.lens * opt.height)) * 0.0035;
@@ -142,5 +151,14 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   }, lined = sureTeams && row(offence, 1), against = sureTeams && row(offence ? 0 : 1, -1), sided = total > 0 ? Math.abs(push) / total : 0;
   // How far the middle player gets from their starting place in three seconds.
   const reach = med(players.map((p) => { const l = p.line.filter((q) => q.t >= snap - 0.2 && q.t <= Math.min(end, snap + 3)); return l.length > 5 ? Math.hypot(l[l.length - 1].x - l[0].x, l[l.length - 1].y - l[0].y) : 0; }));
-  return { snap, end, offence, burst, pace, reach, passer: qb, down, ball, actors: players.map((p, i) => ({ path: p.path, line: p.line, team: team[i], sure: p.share, color: p.color })), colors: [c0 as [number, number, number], c1 as [number, number, number]], sure: { snap: calm && filmed, passer: filmed && sureTeams && took.sure && took.taker === qb, teams: sureTeams, way: lined === against ? sided > 0.45 : lined && sided > 0.2, people: [0, 1].every((g) => team.filter((t) => t === g).length === opt.size) && !close && (!sureTeams || players.every((p) => (likely.get(p) ?? 9) > 1)) } };
+  let actors: Actor[] = players.map((p, i) => ({ path: p.path, line: p.line, team: team[i], sure: p.share, color: p.color }));
+  // The camera turned away from some of them. Whoever turns up later is put back together with who left.
+  if (sureTeams && opt.inView) {
+    const has = new Set(actors.flatMap((p) => p.path.pts)), wears = (p: Path) => p.color && whose(p.color, c0, c1);
+    const near = new Set(all.map((a) => a.path)), loose = paths.filter((p) => (near.has(p) || p.pts[p.pts.length - 1].t - p.pts[0].t <= 1) && p.pts.length > 3 && p.pts[0].t > snap + 0.2 && p.pts[0].t < end - 0.5 && !p.pts.some((q) => has.has(q)));
+    const back = comeback(actors, loose, opt.size, { team: wears, gap: (a, b) => (a.color && b.color ? shirtGap(a.color, b.color) : 0.2), inView: opt.inView });
+    const whole = (p: Path) => { const path = opt.bridge ? opt.bridge(p) : p; return { path, line: smooth(path.pts.map((z) => ({ t: z.t, ...z.g }))) }; };
+    actors = [...actors.map((a, i) => (back.paths[i] === a.path ? a : { ...a, ...whole(back.paths[i]) })), ...back.added.map((n) => ({ ...whole(n.path), team: n.team, sure: 0.3, color: n.path.color }))];
+  }
+  return { snap, end, offence, burst, pace, reach, passer: qb, down, ball, actors, colors: [c0 as [number, number, number], c1 as [number, number, number]], sure: { snap: calm && filmed, passer: filmed && sureTeams && took.sure && took.taker === qb, teams: sureTeams, way: lined === against ? sided > 0.45 : lined && sided > 0.2, people: [0, 1].every((g) => team.filter((t) => t === g).length === opt.size) && !close && (!sureTeams || players.every((p) => (likely.get(p) ?? 9) > 1)) } };
 }

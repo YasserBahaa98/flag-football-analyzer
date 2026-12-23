@@ -50,7 +50,7 @@ export type Play = {
   mappingId?: string;
   cameraMoved?: boolean;
   /** Set when the app made this play by itself. */
-  view?: View; auto?: { doubts: Doubt[]; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean };
+  view?: View; auto?: { doubts: Doubt[]; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean; saw?: Saw };
   tracks: Track[]; drawings: Drawing[]; comments: Comment[];
 };
 
@@ -67,8 +67,10 @@ export type View = {
    *  worked out as the one place where all plays fit on the pitch. Otherwise it is assumed. `grid`: the 5-yard lines show, but not which is which. */
   known?: { x?: 'paint' | 'camera' | 'plays'; y?: 'paint' | 'camera' | 'plays'; grid?: boolean };
 };
+/** What the app read from the ball in the video. The play starts out with the same values; where it says something else now, a person changed it. */
+export type Saw = { snap?: number; throw?: number; catch?: number; targetId?: string; result?: Result };
 /** What the app worked out by itself and is not certain about. */
-export type Doubt = 'snap' | 'passer' | 'teams' | 'way' | 'yards' | 'people';
+export type Doubt = 'snap' | 'passer' | 'teams' | 'way' | 'yards' | 'people' | 'ball';
 
 export type Project = {
   version: 1; id: 'team' | 'demo'; teamName: string; field: Field;

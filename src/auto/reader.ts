@@ -4,7 +4,7 @@ import type { VideoSource } from '../ui/source';
 import type { Frame, ReadAsk, ReadReply, Shape, Want } from './reader.worker';
 
 export type { Frame, Shape, Want };
-export interface Reader { how: string; read(wants: Want[]): AsyncGenerator<Frame, void, unknown>; close(): void }
+export interface Reader { how: string; /** When the pictures of the video come: the first one, and how many a second. Only known when reading straight through. */ beat?: { first: number; rate: number }; read(wants: Want[]): AsyncGenerator<Frame, void, unknown>; close(): void }
 const stopped = () => new DOMException('Stopped', 'AbortError');
 
 export function jumpReader(s: VideoSource, shape: Shape, signal: AbortSignal, how = 'jumping'): Reader {
@@ -15,7 +15,7 @@ export function jumpReader(s: VideoSource, shape: Shape, signal: AbortSignal, ho
     how, close: () => undefined,
     async *read(wants) {
       for (const q of wants) {
-        if (signal.aborted) throw stopped(); const t0 = performance.now(); await s.seek(q.t); const t1 = performance.now(), [vw, vh] = s.size(), f: Frame = { t: q.t, wait: t1 - t0, draw: 0 };
+        if (signal.aborted) throw stopped(); if (q.ball) { yield { t: q.t, wait: 0, draw: 0 }; continue; } const t0 = performance.now(); await s.seek(q.t); const t1 = performance.now(), [vw, vh] = s.size(), f: Frame = { t: q.t, wait: t1 - t0, draw: 0 };
         if (q.small) f.small = gray(small); if (q.big) f.big = gray(big);
         if (q.ai) f.ai = shape.crops.map((c) => { ai.drawImage(s.frame(), c.x * vw, c.y * vh, c.w * vw, c.h * vh, 0, 0, shape.ai, shape.ai); return ai.getImageData(0, 0, shape.ai, shape.ai).data.buffer; });
         f.draw = performance.now() - t1; yield f;
@@ -25,13 +25,13 @@ export function jumpReader(s: VideoSource, shape: Shape, signal: AbortSignal, ho
 }
 
 class Stream implements Reader {
-  how = 'straight through'; private w = new Worker(new URL('./reader.worker.ts', import.meta.url), { type: 'module' }); private run = 0;
+  how = 'straight through'; beat?: Reader['beat']; private w = new Worker(new URL('./reader.worker.ts', import.meta.url), { type: 'module' }); private run = 0;
   constructor(private signal: AbortSignal) {}
   close() { this.w.terminate(); }
   open(file: File, shape: Shape) {
     return new Promise<[number, number]>((ok, no) => {
       const late = setTimeout(() => no(new Error('no answer')), 15000); this.w.onerror = (e) => { clearTimeout(late); no(new Error(e.message || 'could not start')); };
-      this.w.onmessage = ({ data }: MessageEvent<ReadReply>) => { clearTimeout(late); if (data.type === 'open') { this.how = `straight through (${data.codec})`; ok(data.size); } else no(new Error(data.type === 'error' ? data.message : 'mixed up')); };
+      this.w.onmessage = ({ data }: MessageEvent<ReadReply>) => { clearTimeout(late); if (data.type === 'open') { this.how = `straight through (${data.codec})`; this.beat = { first: data.first, rate: data.rate }; ok(data.size); } else no(new Error(data.type === 'error' ? data.message : 'mixed up')); };
       this.w.postMessage({ type: 'open', file, shape } satisfies ReadAsk);
     });
   }

@@ -52,7 +52,8 @@ export function ballAt(i: PlayInfo, t: number, f: Field): Ball | null {
   }
   if (c.thrown === undefined) {
     if (m.catch !== undefined && t >= m.catch) return held(p.targetId);
-    return p.result === 'sack' || t < m.snap! + HOLD ? passer : null;
+    // Once the ball was looked for and no throw was seen, it most likely never left the passer's hands.
+    return p.result === 'sack' || p.auto?.saw || t < m.snap! + HOLD ? passer : null;
   }
   if (t < c.thrown) return passer;
   const land = c.land!, taker = p.result === 'interception' ? nearestOpponent(i, p.targetId, land) ?? p.targetId : p.targetId, caught = p.result !== 'incomplete' && (m.catch !== undefined || p.result === 'interception' || p.result === 'complete');
@@ -73,7 +74,7 @@ export type Gone = 'snap' | 'throw' | 'target' | 'away';
 export function ballGone(i: PlayInfo, t: number, f: Field): Gone | null {
   const { play: p } = i, m = p.moments, c = course(i, f); if (!c || t < m.snap! || ballAt(i, t, f)) return null;
   if (!i.players.some((q) => q.id === p.passerId) && !(m.catch !== undefined && t >= m.catch)) return 'snap';
-  if (c.thrown === undefined && p.result !== 'run' && p.result !== 'sack' && t >= m.snap! + HOLD) return 'throw';
+  if (c.thrown === undefined && p.result !== 'run' && p.result !== 'sack' && !p.auto?.saw && t >= m.snap! + HOLD) return 'throw';
   return c.thrown !== undefined && t >= c.thrown && !i.players.some((q) => q.id === p.targetId) ? 'target' : 'away';
 }
 
