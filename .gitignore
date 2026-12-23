@@ -5,3 +5,5 @@ e2e/out/
 *.mov
 *.webm
 *.onnx
+# Our own small ball finder, trained on openly licensed pictures only.
+!src/ball/ball.onnx

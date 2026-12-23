@@ -33,4 +33,4 @@ The search for the ball on a real graphics card (its speed most of all), smoothn
 7. Low, shaky video without lines: players are missed and the direction is often a guess.
 
 ## Resuming work
-`npm install && npm run build && npm test && npm run e2e`. Real footage and model files are never committed.
+`npm install && npm run build && npm test && npm run e2e`. Real footage and model files are never committed, except our own small `src/ball/ball.onnx`, which was trained on openly licensed pictures only. Before pushing, build from a fresh clone: ignored files are missing there.
