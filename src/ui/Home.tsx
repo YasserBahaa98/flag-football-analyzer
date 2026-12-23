@@ -52,7 +52,7 @@ function Welcome() {
   const steps: [IconName, string, string][] = [['film', 'Film from the side', 'Phone sideways, as high as you safely can, with every player in the picture. Turning to follow the play is fine. Stay in one spot and do not cut the video.'], ['upload', 'Choose the video', 'The app finds the plays, follows the players and builds a 3D replay of each one by itself.'], ['check', 'Check and name', 'Say which team is yours and who is who. Tag results, and fix anything the app got wrong.'], ['target', 'Learn from it', 'Watch in 3D, see each player\'s focus areas and send everyone their own report.']];
   const demo = () => openProject('demo').then(() => go('replay'));
   return (
-    <div class="stack" style="gap:34px;padding-top:10px">
+    <div class="stack" style="gap:34px;padding-top:52px">
       <section class="welcome"><div class="stack" style="gap:18px"><h1>See what really happened on every play</h1><p style="font-size:1.18rem">Turn your game video into 3D replays, routes, speeds and clear things to practise. Free, no account, and your video never leaves this device.</p>
         <div class="row"><button class="btn go big" onClick={demo}>Try the demo season</button><a class="btn big" href={href('film')}>Start with my own video</a></div></div>
         <button class="shot" style="border:0;padding:0;cursor:pointer" onClick={demo} aria-label="Open the demo replay"><img src={scene} width="1500" height="840" alt="A 3D replay of a flag football play, with the running lines drawn on the grass" /><span class="cue btn flag big"><PlayIcon s={20} />Watch a replay</span></button></section>

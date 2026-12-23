@@ -26,10 +26,10 @@ export function Menu({ icon, label, title, wide, square, children }: { icon: Ico
   return <div class="menu" ref={ref}><button class={`btn ${open ? 'on' : ''} ${square ? 'sq' : ''}`} aria-expanded={open} aria-label={square ? label : undefined} title={title ?? (square ? label : undefined)} onClick={() => setOpen(!open)}><Icon n={icon} />{!square && label}</button>{open && <div class={`pop ${wide ? 'wide' : ''}`} role="group" aria-label={label}>{children}</div>}</div>;
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
+export function Modal({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog ref={ref} onClose={onClose} aria-label={title}><div class="stack"><h2>{title}</h2>{children}</div></dialog>;
+  return <dialog ref={ref} class={wide ? 'wide' : ''} onClose={onClose} aria-label={title}><div class="stack"><h2>{title}</h2>{children}</div></dialog>;
 }
 
 export const playNumber = (proj: Project, play: Play) => proj.plays.filter((p) => p.gameId === play.gameId).sort((a, b) => a.start - b.start).indexOf(play) + 1;

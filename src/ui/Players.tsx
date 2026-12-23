@@ -18,11 +18,11 @@ export function Players({ q }: { q: URLSearchParams }) {
   if (p) return <Profile proj={proj} p={p} infos={infos} />;
   return (
     <>
-      <div class="top"><div><h1>Players</h1><p class="muted">Pick someone to see their numbers, routes and what to work on.</p></div><button class="btn go" onClick={() => setForm('new')}><Icon n="plus" />Add a player</button></div>
+      <div class="top"><div><h1>Players</h1><p class="muted">Pick someone to see their numbers, routes and what to work on.</p></div><button class="btn go" data-tour="add-player" onClick={() => setForm('new')}><Icon n="plus" />Add a player</button></div>
       {form && <PlayerForm player={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}
       {!us.length ? <div class="panel empty"><h2>Build your roster</h2><p>Add your players here, or as you tag plays in the film room. Shirt numbers alone are enough.</p><button class="btn go" onClick={() => setForm('new')}>Add a player</button></div>
-        : <div class="cards">{us.map((k) => { const s = playerStats(proj, infos, k.id), focus = playerFocus(proj, infos, k.id, s)[0]; return (
-          <a class="panel pcard" key={k.id} href={href('players', { id: k.id })}><div class="in-card"><div class="row" style="flex-wrap:nowrap"><Jersey p={k} /><div style="min-width:0"><h3>{k.name}</h3><span class="small muted">{k.position || 'No position'}, {s.plays} plays</span></div></div>
+        : <div class="cards">{us.map((k, i) => { const s = playerStats(proj, infos, k.id), focus = playerFocus(proj, infos, k.id, s)[0]; return (
+          <a class="panel pcard" key={k.id} data-tour={i ? undefined : 'player'} href={href('players', { id: k.id })}><div class="in-card"><div class="row" style="flex-wrap:nowrap"><Jersey p={k} /><div style="min-width:0"><h3>{k.name}</h3><span class="small muted">{k.position || 'No position'}, {s.plays} plays</span></div></div>
             {s.plays > 0 && <div class="mini">{headline(s).map(([v, l]) => <div key={l}><b class="num">{v}</b><span>{l}</span></div>)}</div>}
             <p class="small">{focus ? <><b>Next:</b> {focus.title}</> : <span class="muted">{s.plays ? 'Nothing stands out to fix yet.' : 'Not in any plays yet.'}</span>}</p></div>{s.seen[0] ? <Thumb proj={proj} info={(s.byRoute[0]?.runs[0] ?? s.seen[0]).i} focus={k.id} /> : <span class="field" />}</a>); })}</div>}
     </>
