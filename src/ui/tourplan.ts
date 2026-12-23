@@ -39,7 +39,7 @@ const TOPICS = {
   camera: { label: 'Look from another angle', title: 'Look from anywhere', icon: 'orbit', need: 'replay', places: ({ play, touch }) => [{ page: 'replay', q: { play: play?.id }, at: [
     ['.cams', touch ? 'Choose where to watch from. "Overhead" looks down from above, "Player\'s eyes" shows what one player saw.' : 'Choose where to watch from. With "Free roam" you fly anywhere: drag to look around, W A S D to move.']] }] },
   ball: { label: 'Say who threw and who caught', title: 'Put the ball right', icon: 'target', need: 'replay', places: ({ play, made }) => [
-    ...(made ? [{ page: 'replay' as const, q: { play: made.id }, at: [[T('ball'), 'The app cannot see who had the ball. Click a player on the field, then press "Took the snap", "Caught it now" or "Ran with it".']] as Place['at'] }] : []),
+    ...(made ? [{ page: 'replay' as const, q: { play: made.id }, at: [[T('ball'), 'The app looks for the snap, the throw and the catch, and says here what it saw. If it is wrong, click a player on the field, then press "Took the snap", "Caught it now" or "Ran with it".']] as Place['at'] }] : []),
     { page: 'film', q: film(play, 'tag'), tab: 'tag', at: [[T('tag-ball'), 'Mark the "Throw" and the "Catch", and choose who it was: "Passer" and "Thrown to". On plays the app made, you can also do this beside the replay.']] }] },
   people: { label: '', title: 'Players and team', icon: 'players', need: 'plays', places: () => [{ page: 'players', at: [
     ['.side a[href="#/players"], .side a[href="#/team"]', '"Players" shows how each person did and what to work on. "Team" shows which plays work.']] }] },
