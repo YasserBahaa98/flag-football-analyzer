@@ -88,3 +88,15 @@ describe('players who leave the picture and come back', () => {
     const a = path(0, 5, run(0, 15, 2), RED), late = path(1, 5, run(9, 24, 1), RED), more = path(1.5, 5, run(-20, 30, 0.2), RED); expect(comeback([{ path: a, team: 0 }], [late], 2, judge).added).toHaveLength(1); expect(comeback([{ path: a, team: 0 }], [late, more], 2, judge).added).toHaveLength(1); expect(comeback([{ path: a, team: 0 }], [late], 1, judge).added).toHaveLength(0);
   });
 });
+
+describe('a pass nobody catches', () => {
+  it('is read as incomplete, with the place where it came down and the receiver nearest to it', () => {
+    // Thrown 9 yards past receiver 3, away from everybody.
+    let ok = 0; for (const seed of [11, 12, 13, 14]) {
+      const l = film([SNAPPED], seed), r = rng(seed + 50), a = place(QB, 4.1), c = place(3, 5.4), b = { x: c.x + 5, y: c.y - 7 }, T = 1.35;
+      for (const q of l) { const s = q.t - 4.1; if (s <= 0 || s >= T || r() > 0.85) continue; const k = s / T, p = toPicture({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }, 1.9 - 1.75 * k + (10.7 / 2) * s * (T - s), q.pose, w.height, ASPECT); if (p && p.x > 0 && p.x < 1) q.spots.push({ ...p, s: 0.45 + r() * 0.5 }); }
+      const f = read(l); if (f.result === 'incomplete') { ok++; expect(f.passer).toBe(QB); expect(f.target).toBe(3); expect(Math.abs(f.throw! - 4.1)).toBeLessThan(0.2); expect(Math.abs(f.catch! - 5.45)).toBeLessThan(0.3); } else console.log(seed, JSON.stringify(f));
+    }
+    expect(ok).toBeGreaterThanOrEqual(3);
+  });
+});

@@ -2,11 +2,12 @@
 import { at, type Sample } from '../core/motion';
 import type { Pt } from '../core/types';
 import type { Flight } from './flight';
+import { solveN } from './view';
 
 /** Someone in the play, with where they were on the ground (yards from the camera). */
 export type Hand = { line: Sample[]; offence: boolean };
 /** What the ball tells about a play. The people are numbers in the list that was given. */
-export type BallRead = { snap?: number; /** The snap itself was seen flying. */ saw: boolean; passer?: number; throw?: number; catch?: number; target?: number; result?: 'complete' | 'interception' };
+export type BallRead = { snap?: number; /** The snap itself was seen flying. */ saw: boolean; passer?: number; throw?: number; catch?: number; target?: number; result?: 'complete' | 'interception' | 'incomplete' };
 /** One flight between two people. `cost` is about how far, in yards, the ball strays from a real throw between them. */
 export type Leg = { start: number; land: number; by: number; to: number; cost: number; flight: Flight };
 
@@ -45,6 +46,28 @@ export function legsOf(f: Flight, people: Hand[], height: number): Leg[] {
   return l.sort((a, b) => a.cost - b.cost);
 }
 
+/** Where a ball goes that `by` lets go at `start`, worked out from its curve alone: `at` is where it comes down and `land` when. */
+export type Free = { by: number; start: number; land: number; at: Pt; off: number; speed: number; /** How high it was when it was last seen. */ low: number };
+export function freeFall(f: Flight, people: Hand[], by: number, height: number): Free | null {
+  let best: Free | null = null;
+  for (let d0 = 0; d0 <= 0.25; d0 += 0.05) {
+    const start = f.from - d0, a = here(people[by], start); if (!a) continue;
+    // Unknown: how high the hand was, and the speed in three directions. Every spot says which line of sight the ball was on.
+    const A = Array.from({ length: 4 }, () => [0, 0, 0, 0]), b = [0, 0, 0, 0], rows: { r: number[]; z: number }[] = [];
+    for (const d of f.dots) {
+      const s = d.t - start, sx = Math.sin(d.a), cx = Math.cos(d.a), e = Math.tan(d.e);
+      rows.push({ r: [0, cx * s, -sx * s, 0], z: -(a.x * cx - a.y * sx) });
+      rows.push({ r: [1, -e * sx * s, -e * cx * s, s], z: height + (G / 2) * s * s + e * (a.x * sx + a.y * cx) });
+    }
+    // A throw leaves the hand at about this height.
+    rows.push({ r: [3, 0, 0, 0], z: 3 * 1.9 });
+    for (const { r, z } of rows) for (let i = 0; i < 4; i++) { b[i] += r[i] * z; for (let k = 0; k < 4; k++) A[i][k] += r[i] * r[k]; } for (let i = 0; i < 4; i++) A[i][i] += 1e-6;
+    const u = solveN(A, b); if (!u) continue; const [z0, vx, vy, vz] = u, off = Math.sqrt(rows.reduce((n, { r, z }) => n + Math.min(4, (r.reduce((m, q, i) => m + q * u[i], 0) - z) ** 2), 0) / f.dots.length), root = vz * vz + 2 * G * (z0 - 0.15), speed = Math.hypot(vx, vy); if (root < 0) continue;
+    const T = (vz + Math.sqrt(root)) / G, s = f.to - start, low = z0 + vz * s - (G / 2) * s * s; if (!best || off < best.off) best = { by, start, land: start + T, at: { x: a.x + vx * T, y: a.y + vy * T }, off, speed, low };
+  }
+  return best;
+}
+
 /** A flight this strong is worth nothing either way; and how much every yard off a real throw takes away. */
 const EVEN = 5.5, YARD = 5;
 /** Defenders stand right beside the receivers but catch only one pass in twenty or so. */
@@ -74,9 +97,18 @@ function meant(l: Leg, people: Hand[]): number | undefined {
 /** The hands let go a moment after the ball leaves the ground. */
 const LIFT = 0.05;
 
-export function readBall(found: Flight[], people: Hand[], o: { snap: number; end: number; height: number; down: Pt }): BallRead {
+/** A flight without anybody at its end has to be stronger to be believed. */
+const LOOSE = 10;
+
+export function readBall(found: Flight[], people: Hand[], o: { snap: number; end: number; height: number; down: Pt; /** Who seems to have taken the snap, from how people stand. */ passer?: number }): BallRead {
   const legs = course(found, people, o), snap = legs[0] && isSnap(legs[0], people, o.snap, o.down) ? legs[0] : undefined, main = legs.slice(snap ? 1 : 0).pop();
   const start = snap ? snap.start - LIFT : legs[0] && legs[0].start < o.snap + 0.2 ? legs[0].start - 0.5 : undefined;
-  if (!main) return { saw: !!snap, snap: start, passer: snap?.to };
+  if (!main) {
+    // A strong throw that fits nobody at its end came down where nobody was. Only believed when the ball was seen coming down.
+    const passer = snap?.to ?? o.passer, l = passer === undefined ? [] : found.filter((f) => f.score > LOOSE && f.from > (snap?.land ?? o.snap + 0.3) && f.to < o.end + 1).map((f) => freeFall(f, people, passer, o.height)).filter((q): q is Free => !!q && q.off < 0.4 && q.speed > 5 && q.speed < 30 && q.low < 2.2 && q.land - q.start < 4), miss = l[0];
+    if (!miss) return { saw: !!snap, snap: start, passer: snap?.to };
+    let target: number | undefined, near = Infinity; people.forEach((p, i) => { const a = p.offence && i !== passer ? here(p, Math.min(miss.land, o.end)) : null, d = a ? Math.hypot(a.x - miss.at.x, a.y - miss.at.y) : Infinity; if (d < near) { near = d; target = i; } });
+    return { saw: !!snap, snap: start, passer, throw: miss.start, catch: miss.land, target, result: 'incomplete' };
+  }
   return { saw: !!snap, snap: start, passer: main.by, throw: main.start, catch: main.land, target: people[main.to].offence ? main.to : meant(main, people), result: people[main.to].offence ? 'complete' : 'interception' };
 }

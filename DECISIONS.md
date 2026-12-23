@@ -67,11 +67,21 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **Following players on the ground, not in the picture.** Positions are kept in yards, so a swinging camera no longer throws the tracks off. A line that leaps faster than anyone runs is cut, because two people crossed and it hopped to the wrong one.
 
-**Reading the play.** The snap is when people start running. The defence stands beyond the ball, so the teams can be split by where they line up even when the shirts look alike. The quarterback stands still behind the centre; when a second player fits as well the play says it is unsure, and when the snap was not filmed nobody is named. People who stand still out wide, and people whose clothes have a hue nobody else has, are taken as coaches and referees.
+**Reading the play.** The snap is when the ball flies back, or, where that was not seen, a quarter of a second before people start running. The defence stands beyond the ball, so the teams can be split by where they line up even when the shirts look alike. The quarterback stands still behind the centre; when a second player fits as well the play says it is unsure, and when the snap was not filmed nobody is named. People who stand still out wide, and people whose clothes have a hue nobody else has, are taken as coaches and referees.
 
-**It says what it does not know.** Every automatic play lists its doubts. Throw, catch and result are left to the coach.
+**Finding the ball.** A football in such a video is a blurred speck of about ten points, and general AIs miss it most of the time in the air. So a small AI (0.7 million weights, 2.9 MB) was trained for just this. It sees three pictures in a row, laid on top of each other so that the grass stands still, and marks what could be a ball. It names about a dozen places in every picture, and most are wrong: shoes, gloves, painted marks. That is fine, because the next step is strict.
+
+**A throw has to obey gravity.** Only spots that cross the picture fast on one smooth curve count as a flight. Then every pair of players is tried: with both places known, the ball's height is known all along the way, and only the right two people give a curve that falls the way things fall. Last, the flights must make a chain: only who caught the last one can throw the next. This gives the snap, the passer, the throw, the catch and the receiver together. A strong throw that ends where nobody is was an incomplete pass.
+
+**What the ball AI learned from.** Footballs in Open Images (boxes CC BY 4.0, pictures CC BY 2.0), two flag football videos that their owner gave to the public (CC0), and balls pasted into them. No match video from a user of this app was used.
+
+**It says what it does not know.** Every automatic play lists its doubts. What the app read about the throw is kept apart from what a person says, so going through a video again replaces the first and never the second.
 
 **Where on the pitch.** Both sidelines are 25 yards apart and the yard lines 5, which fits the paint in only a few ways. The exact yard line is named only where a sideline is seen to stop at an end line. Cameras mostly stand still between plays, so what one play shows holds for the others. Without paint, all plays together must fit on the pitch. A play is only ever moved as a whole, never turned or bent, and someone who steps out stays out.
+
+**Feet, not the bottom of the box.** The AI's box ends below the front foot. Players now stand 6 % of their height above it, which is between their feet. This alone took the typical error from 0.63 to 0.27 yards on plays marked by hand.
+
+**Players who come back are matched for the whole play at once.** The camera follows the ball, so receivers leave the picture and return seconds later. Every loose piece is given to the player it fits best, or to nobody, by comparing all possible ways to share them out: where each was heading, how fast they would have had to run, the shirt, and whether they would have been in the picture all along.
 
 **Someone who is not seen stays solid, with a dark label.** Players used to turn faint or stop in mid-stride, which looked like a fault. Now they slow down and wait where they were last seen, inside the pitch. Gaps the app filled in are saved as guesses and drawn dashed, never as sightings.
 
@@ -79,7 +89,7 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **Teams by shirt.** Red and navy are about equally dark, so comparing brightness split the teams wrongly. Colour now counts for more than brightness, and each team gets its best five by shirt and side of the line.
 
-**The ball is shown only while there is something to go by.** It flies from the centre to the quarterback and is hidden after 2.5 seconds unless a throw, catch or run is marked. It used to stay with the quarterback while others were running with it.
+**The ball is shown only while there is something to go by.** It flies from the centre to the quarterback, and from there as the app read it from the video. Where the app did not look for the ball, it is hidden after 2.5 seconds unless a throw, catch or run is marked.
 
 **A second copy of the video is opened for the work**, so the one on screen stays free to use.
 

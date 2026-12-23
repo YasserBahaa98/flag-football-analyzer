@@ -18,7 +18,7 @@ export type Made = {
   tracks: { offence: boolean; passer: boolean; /** Who the ball was thrown to. */ target?: boolean; color?: Color; points: TrackPoint[] }[];
   colors?: { offence: Color; defence: Color };
   /** Set when the ball was looked for. Without a throw, none was seen. */
-  ball?: { throw?: number; catch?: number; result?: 'complete' | 'interception' };
+  ball?: { throw?: number; catch?: number; result?: 'complete' | 'interception' | 'incomplete' };
 };
 export type Outcome = { made: Made } | { why: 'short' | 'ground' | 'people' | 'calm' };
 
@@ -49,7 +49,7 @@ export class Shot {
     if (opt.ball) {
       const near = (t: number) => { let i = posed.findIndex((q) => q.pose.t >= t); if (i < 0) i = posed.length - 1; return Math.max(1, i); };
       const looks = opt.ball.filter(({ t }) => t > t0 - 0.03 && t < t1 + 0.03).map(({ t, spots }): Look => { const i = near(t), a = shot.poses[i - 1], b = shot.poses[i], k = (t - a.t) / (b.t - a.t); return { t, spots, pose: { t, ok: true, r: a.r.map((v, n) => v + (b.r[n] - v) * k), f: a.f + (b.f - a.f) * k }, boxes: seen[k < 0.5 ? i - 1 : i].filter((q) => q.score > 0.4).map((q) => ({ x: q.x + q.w / 2, top: q.y, low: q.y + q.h, half: q.w / 2 })) }; });
-      const b = readBall(flights(moving(looks), this.aspect), r.actors.map((q) => ({ line: q.line, offence: q.team === r.offence })), { snap: r.snap, end: r.end, height: shot.height, down: r.down }); ball = {};
+      const b = readBall(flights(moving(looks), this.aspect), r.actors.map((q) => ({ line: q.line, offence: q.team === r.offence })), { snap: r.snap, end: r.end, height: shot.height, down: r.down, passer: r.passer }); ball = {};
       passer = b.passer ?? passer; target = b.target; seenSnap = b.snap; if (b.throw !== undefined) ball = { throw: b.throw, catch: b.catch, result: b.result };
       if (b.passer !== undefined) r.sure.passer = true; if (b.snap !== undefined && b.saw) r.sure.snap = true;
     }
