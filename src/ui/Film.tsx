@@ -7,7 +7,7 @@ import { clock, Jersey, Modal, outcome, playNumber, playTitle, Seg, who } from '
 import { Thumb } from './charts';
 import { Icon, PlayIcon } from './icons';
 import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, stopAuto, tookSnap, useJob } from './auto';
-import { byHand, unchecked } from '../core/again';
+import { byHand, giveName, unchecked } from '../core/again';
 import { gameFromFile, NEW_GAME, oldAutoName } from '../core/name';
 import { trailAt, viewMap } from '../core/view';
 import { canUndo, edit, editPlay, go, href, undo, useStore } from './store';
@@ -425,8 +425,8 @@ function TrackStep({ proj, game, play, source, mapping, sel, setSel, mode, setMo
       {eng && !prog && <p class="small muted">AI is using your {eng.engine === 'gpu' ? 'graphics processor' : `processor (${eng.threads} ${eng.threads === 1 ? 'core' : 'cores'})`}.</p>}
       {track && <div class="note stack" style="gap:10px">
         {mode === 'trace' ? <><b>Click this player's feet in the video.</b><span>The video jumps ahead half a second after each click. {track.points.length} points so far.</span></> : <b>{who(proj, track.playerId)?.name ?? 'Unnamed player'}</b>}
-        <div class="grid2"><label class="f">Team<select value={track.side ?? ''} onChange={(e) => { const v = (e.currentTarget.value || undefined) as Side | undefined; patch((k) => { k.side = v; k.playerId = undefined; }); }}><option value="">Not set</option><option value="us">{proj.teamName}</option><option value="them">{game.opponent || 'Opponent'}</option></select></label>
-          {track.side ? <Pick proj={proj} side={track.side} label="Player" value={track.playerId} onChange={(v) => patch((k, p) => { p.tracks.forEach((q) => { if (q !== k && q.playerId === v) q.playerId = undefined; }); if (v && p.passerId === (k.playerId ?? k.id)) p.passerId = v; k.playerId = v; })} /> : <span />}</div>
+        <div class="grid2"><label class="f">Team<select value={track.side ?? ''} onChange={(e) => { const v = (e.currentTarget.value || undefined) as Side | undefined; patch((k, p) => { k.side = v; giveName(p, k); }); }}><option value="">Not set</option><option value="us">{proj.teamName}</option><option value="them">{game.opponent || 'Opponent'}</option></select></label>
+          {track.side ? <Pick proj={proj} side={track.side} label="Player" value={track.playerId} onChange={(v) => patch((k, p) => giveName(p, k, v))} /> : <span />}</div>
         <div class="row">{mode === 'pick' ? <button class="btn sm" onClick={() => setMode('trace')}>Correct by clicking</button> : <button class="btn sm on" onClick={() => setMode('pick')}>Done clicking</button>}
           <button class={`btn sm ${joining ? 'on' : ''}`} onClick={() => setJoining(!joining)}>Join with…</button>
           <button class="btn sm" disabled={!track.points.some((q) => q.t < t) || !track.points.some((q) => q.t > t)} onClick={() => patch((k, p) => { p.tracks.push({ id: uid(), side: k.side, color: k.color, points: k.points.filter((q) => q.t > t) }); k.points = k.points.filter((q) => q.t <= t); })}>Split here</button>

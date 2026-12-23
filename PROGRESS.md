@@ -18,7 +18,9 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Tour:** first visitors are shown around in ten steps. "Show me around" on every page starts it again or goes straight to one topic.
 
-Checked: 136 unit tests, 59 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
+**Clearer replays and care for the graphics card:** the camera stays from play to play and no longer stutters at the sideline. Players lunge, dodge, stumble and celebrate, with signs for a missed flag, a runner who got past and the flag pull. The app guesses the flag pull, with a question mark until a coach agrees. Catches in the air no longer cut the receiver off. Rules for the graphics card are in `src/core/care.ts`.
+
+Checked: 156 unit tests, 71 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
 
 ## Not tested
 The search for the ball on a real graphics card (it failed on the first one tried, and was put right with an imitated card that shows the same fault; its speed is still unknown), smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, the recorded way of running on a real graphics card, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
@@ -26,8 +28,9 @@ The search for the ball on a real graphics card (it failed on the first one trie
 ## Next, in order
 1. Run it on the team's own video, and on a second lined game. The rules were set on one game, so this is the real test.
 2. Get a new speed report from the computer with a graphics card, and one from a full game.
-3. Follow players better when they come back into the picture: the pieces are found for 96 % of the moments, but only 87 % end up with the right player. Then, a mask per player where two of them cross.
-4. Check yards against 5 or more cones at measured spots.
+3. Tell dropped passes from caught ones, and get the flag pull right more often. These are the most common mistakes now (README.md has the counts).
+4. Follow players better when they come back into the picture: the pieces are found for 96 % of the moments, but only 87 % end up with the right player. Then, a mask per player where two of them cross.
+5. Check yards against 5 or more cones at measured spots.
 5. Watch a coach use it without help, and fix where they get stuck.
 6. Build a play by hand, by dragging players on an empty field. The owner asked to be reminded of this later.
 7. The end of a play after an interception: when everybody slows down for more than two seconds before the run back, the replay stops too early (seen once).

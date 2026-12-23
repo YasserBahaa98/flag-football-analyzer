@@ -60,6 +60,7 @@ export type Pose = {
   /** 0 to 1, bent over the ball before the snap */ over: number;
   /** Turn of the head relative to the body. */ look: number;
   /** Extra forward bend and twist of the upper body. */ bend?: number; twist?: number;
+  /** Off the ground, in yards. */ hop?: number; /** Hips to one side, for a dodge or a stumble. */ sway?: number; /** 0 to 1, a long step low to the ground. */ lunge?: number;
   /** World points for the hands and how strongly to reach for them. */
   right?: { at: T.Vector3; w: number }; left?: { at: T.Vector3; w: number };
 };
@@ -105,8 +106,9 @@ export class Figure {
     for (const l of this.legs) {
       const f = p.phase + (l.side > 0 ? 0 : Math.PI), swing = (0.5 + 0.5 * Math.cos(f - 1.48 * Math.PI)) ** 1.5;
       // Ready stance: feet a little apart, one in front of the other.
-      const hip = run * (mix(0.08, 0.36, fast) + reach * Math.cos(f)) + crouch * (0.62 + l.side * 0.16) + over * 1.25 + still * 0.05 * l.side;
-      const knee = run * (0.14 + 0.16 * fast + mix(0.75, 1.95, fast) * swing) + crouch * 0.95 + over * 1.3 + still * 0.06;
+      const far = (p.lunge ?? 0) * 0.85, hip0 = run * (mix(0.08, 0.36, fast) + reach * Math.cos(f)) + crouch * (0.62 + l.side * 0.16) + over * 1.25 + still * 0.05 * l.side;
+      const knee0 = run * (0.14 + 0.16 * fast + mix(0.75, 1.95, fast) * swing) + crouch * 0.95 + over * 1.3 + still * 0.06;
+      const hip = mix(hip0, l.side > 0 ? 1.15 : -0.5, far), knee = mix(knee0, l.side > 0 ? 1.0 : 0.45, far);
       l.hip.rotation.set(-hip, 0, -l.side * (0.04 + 0.16 * (crouch + over) + sideways * 0.22 * (0.5 + 0.5 * Math.sin(f))));
       l.knee.rotation.x = knee;
       const planted = mix(1, clamp(0.5 + 0.75 * Math.sin(f)), run);
@@ -114,10 +116,10 @@ export class Figure {
       drops.push(THIGH * Math.cos(hip) + SHIN * Math.cos(hip - knee) + ANKLE);
     }
     // Stand on whichever foot is lowest, with a small hop between strides when running.
-    this.body.position.y = Math.max(...drops) + 0.03 + run * 0.13 * fast * Math.cos(p.phase) ** 2;
+    this.body.position.y = Math.max(...drops) + 0.03 + run * 0.13 * fast * Math.cos(p.phase) ** 2 + (p.hop ?? 0);
     const bend = run * mix(0.05, 0.3, fast) * (p.forward < -0.3 ? 0.4 : 1) + crouch * 0.5 + over * 1.35 + (p.bend ?? 0), twist = run * 0.16 * Math.cos(p.phase) + (p.twist ?? 0);
-    this.body.rotation.set(0, 0, p.lean * run);
-    this.spine.rotation.set(bend, twist, 0, 'YXZ');
+    this.body.rotation.set(0, 0, p.lean * run + (p.sway ?? 0));
+    this.spine.rotation.set(bend, twist, -(p.sway ?? 0) * 0.7, 'YXZ');
     this.neck.rotation.set(-bend * 0.8, clamp(p.look, -1.15, 1.15) - twist, 0, 'YXZ');
     for (const a of this.arms) {
       const f = p.phase + (a.side > 0 ? Math.PI : 0);

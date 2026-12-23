@@ -22,6 +22,8 @@ export type PlayInfo = {
   open?: { id: string; sep: number; depth: number }[];
   /** Room is left out because fewer defenders than receivers were followed, so players would look more open than they were. */
   fewDefenders?: { defenders: number; receivers: number };
+  /** Set when the end of the play was filled in from what the app saw, only to be shown (see pull.ts). */
+  ending?: 'pull' | 'goal';
 };
 
 const med = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
@@ -112,7 +114,8 @@ function build(proj: Project, play: Play): PlayInfo {
     const s = at(target.path, Math.min(landing, play.end), 0.5);
     if (s) info.throwAt = rel(s);
   }
-  if (target && m.pull !== undefined && los !== null) {
+  // After an interception somebody else had the flag that came off.
+  if (target && m.pull !== undefined && los !== null && play.result !== 'interception') {
     const s = at(target.path, m.pull, 0.5);
     if (s) {
       const d = rel(s).depth;

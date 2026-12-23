@@ -4,7 +4,7 @@ import { at, smooth, type Sample } from '../core/motion';
 import { readSnap } from '../core/snap';
 import type { Pt } from '../core/types';
 import { comeback } from './comeback';
-import { follows, type Path } from './people';
+import { follows, ownColor, tip, type Path } from './people';
 
 export type Actor = { path: Path; line: Sample[]; team: 0 | 1; sure: number; color?: [number, number, number] };
 export type Reading = {
@@ -83,8 +83,10 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   // Referees and coaches wear something few others here do, and rarely run far. Only the hue counts, because shade changes brightness.
   const alike = (a: (typeof cand)[0]) => cand.filter((b) => b !== a && hueGap(a.color, b.color) < 0.2).length, odd = new Map(cand.map((a) => [a, cand.length >= 8 && ((alike(a) < 2 && a.moved < 3 + a.noise) || (!alike(a) && a.moved < 9)) ? 1.6 : 0]));
   for (let i = cand.length; i-- > 0 && cand.length > 8;) if (odd.get(cand[i])) cand.splice(i, 1);
+  // A referee walks along the sideline and never sets foot inside; a receiver out wide does within a step or two.
+  const outside = (a: (typeof placed)[0]) => { if (!opt.pitch) return false; const { across: c, near, far } = opt.pitch, l = a.line.filter((q) => q.t < snap + 4), inn = l.map((q) => { const v = q.x * c.x + q.y * c.y; return Math.min(v - near, far - v); }).sort((x, y) => x - y); return inn.length > 5 && inn[Math.floor(inn.length * 0.95)] < 0.2; };
   // Too many? Keep those nearest the action who were there throughout. A quarterback may hardly move, so running counts only a little.
-  const worth = (a: (typeof cand)[0]) => Math.min(a.moved - a.noise, 4) * 0.45 + Math.min(1, a.share) * 3 - Math.max(0, Math.hypot(a.p!.d * (a.p!.d < 0 && Math.abs(a.p!.r) < 5 ? 0.35 : 0.75), a.p!.r) - 4) * 0.42 - (odd.get(a) ?? 0); let players = cand.sort((a, b) => worth(b) - worth(a)).slice(0, opt.size * 2); if (players.length < Math.max(6, opt.size)) return null;
+  const worth = (a: (typeof cand)[0]) => Math.min(a.moved - a.noise, 4) * 0.45 + Math.min(1, a.share) * 3 - Math.max(0, Math.hypot(a.p!.d * (a.p!.d < 0 && Math.abs(a.p!.r) < 5 ? 0.35 : 0.75), a.p!.r) - 4) * 0.42 - (odd.get(a) ?? 0) - (outside(a) ? 2.5 : 0); let players = cand.sort((a, b) => worth(b) - worth(a)).slice(0, opt.size * 2); if (players.length < Math.max(6, opt.size)) return null;
   ball = { x: ball.x, y: ball.y };
   // Two teams by shirt colour, unless both wear nearly the same.
   // Every pair of players is tried as the two examples to start from, so one odd shirt cannot spoil it.
@@ -155,7 +157,18 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   // The camera turned away from some of them. Whoever turns up later is put back together with who left.
   if (sureTeams && opt.inView) {
     const has = new Set(actors.flatMap((p) => p.path.pts)), wears = (p: Path) => p.color && whose(p.color, c0, c1);
-    const near = new Set(all.map((a) => a.path)), loose = paths.filter((p) => (near.has(p) || p.pts[p.pts.length - 1].t - p.pts[0].t <= 1) && p.pts.length > 3 && p.pts[0].t > snap + 0.2 && p.pts[0].t < end - 0.5 && !p.pts.some((q) => has.has(q)));
+    const near = new Set(all.map((a) => a.path)); let spare = paths.filter((p) => !p.pts.some((q) => has.has(q)));
+    // Somebody nobody counted walks past a player, and what was followed goes on with the wrong one of the two. Where a player is
+    // lost in plain sight, whoever is followed from that very spot may well be that player, so that path is cut in two there.
+    for (const a of actors) {
+      const e = a.path.pts[a.path.pts.length - 1]; if (e.t > end - 0.4 || !opt.inView(e.g, e.t)) continue; const g = tip(a.path.pts, true);
+      spare = spare.flatMap((p) => {
+        const k = p.pts.findIndex((q) => q.t > e.t); if (k < 3 || p.pts.length - k < 6) return [p];
+        const s = tip(p.pts.slice(k), false), dt = p.pts[k].t - e.t; if (dt > 0.5 || Math.hypot(g.g.x + g.v.x * dt - s.g.x, g.g.y + g.v.y * dt - s.g.y) > 0.8 + Math.hypot(e.g.x, e.g.y) * 0.025) return [p];
+        const rest = ownColor({ ...p, id: p.id + 500000, pts: p.pts.slice(k) }); near.add(rest); const front = ownColor({ ...p, pts: p.pts.slice(0, k) }); if (near.has(p)) near.add(front); return [front, rest];
+      });
+    }
+    const loose = spare.filter((p) => (near.has(p) || p.pts[p.pts.length - 1].t - p.pts[0].t <= 1) && p.pts.length > 3 && p.pts[0].t > snap + 0.2 && p.pts[0].t < end - 0.5 && !p.pts.some((q) => has.has(q)));
     const back = comeback(actors, loose, opt.size, { team: wears, gap: (a, b) => (a.color && b.color ? shirtGap(a.color, b.color) : 0.2), inView: opt.inView });
     const whole = (p: Path) => { const path = opt.bridge ? opt.bridge(p) : p; return { path, line: smooth(path.pts.map((z) => ({ t: z.t, ...z.g }))) }; };
     actors = [...actors.map((a, i) => (back.paths[i] === a.path ? a : { ...a, ...whole(back.paths[i]) })), ...back.added.map((n) => ({ ...whole(n.path), team: n.team, sure: 0.3, color: n.path.color }))];

@@ -8,16 +8,30 @@ import type { Play, Project, Pt } from '../core/types';
 import { isUnseen, missed, parts, standIn } from '../core/unseen';
 import { ballChoice, effort, forkTime, whatIf, type BallPlan, type Change } from '../core/variation';
 import { DOUBT, placed } from './auto';
+import { ALONE } from '../core/care';
+import { duels } from '../core/duel';
+import { withEnding } from '../core/pull';
 import { download, f1, Jersey, Menu, outcome, playTitle, Seg, smoothLines, Success, who } from './bits';
 import { tookSnap } from './auto';
 import { Icon, PlayIcon, type IconName } from './icons';
 import { VideoPane, type Look } from './Side';
 import { useSource } from './source';
-import type { CamMode, Placed, RouteMode, Scene3D } from './scene3d';
+import type { CamMode, Placed, RouteMode, Scene3D, Spot3 } from './scene3d';
 import { editPlay, go, href, useStore } from './store';
 
 /** These stay as you set them while going from play to play. */
 let beside = false, details = true, saving = false;
+/** Why 3D could not be shown. It is not tried again by itself: a graphics card that has just failed is left alone. */
+let broken = '';
+const kept: { cam: CamMode; view: '3d' | '2d'; routes: RouteMode; rate: Rate; /** Who the camera went with: the same person if they play again, otherwise whoever has the same job. */ with?: { id: string; job: 'passer' | 'target' | 'other' }; spot: Spot3 | null } = { cam: 'free', view: '3d', routes: 'offence', rate: '1', spot: null };
+/** When somebody last touched something. A replay on repeat does not keep the graphics card busy for an empty chair. */
+let touched = performance.now(); for (const k of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(k, () => { touched = performance.now(); }, { passive: true, capture: true });
+const ridden = (k: CamMode) => k === 'eyes' || k === 'follow';
+/** Who a camera that goes with somebody goes with on this play. */
+function rider(info: PlayInfo): string | undefined {
+  const { play, players } = info, w = kept.with, has = (id?: string) => (players.some((p) => p.id === id) ? id : undefined);
+  return has(w?.id) ?? (w?.job === 'passer' ? has(play.passerId) : undefined) ?? has(play.targetId) ?? players[0]?.id;
+}
 
 export function Replay({ q }: { q: URLSearchParams }) {
   const [both, setBoth] = useState(beside), swap = () => { if (saving) return; beside = !both; setBoth(beside); }, [facts, setFacts] = useState(details);
@@ -32,7 +46,7 @@ export function Replay({ q }: { q: URLSearchParams }) {
         <div class="row"><select class="in" aria-label="Choose play" value={play.id} onChange={(e) => go('replay', { play: e.currentTarget.value })}>{proj.games.map((g) => { const l = inOrder(proj.plays.filter((p) => p.gameId === g.id && (p === play || plays.includes(p)))); return l.length > 0 && <optgroup key={g.id} label={g.name}>{l.map((p) => <option key={p.id} value={p.id}>{playTitle(proj, p)}</option>)}</optgroup>; })}</select>
           <a class="btn" href={href('film', { game: play.gameId, play: play.id })}><Icon n="film" />Film room</a>
           {ok && <><button class={`btn ${both ? 'on' : ''}`} aria-pressed={both} data-tour="both" title="Shows the real game video beside the replay (V)" onClick={swap}><Icon n="two" />Video side by side</button>{!both && <button class={`btn sq push2 ${facts ? 'on' : ''}`} aria-pressed={facts} aria-label="Details beside the field" title={facts ? 'Hide the details for a wider field' : 'Show the details beside the field'} onClick={() => { details = !facts; setFacts(details); }}><Icon n="panel" /></button>}</>}</div></div>
-      {ok ? <Player key={play.id} proj={proj} info={info} focus={q.get('player') ?? undefined} both={both} swap={swap} facts={facts} />
+      {ok ? <Player key={play.id} proj={proj} info={withEnding(info, proj.field)} raw={play} focus={q.get('player') ?? undefined} both={both} swap={swap} facts={facts} />
         : <div class="panel empty"><Icon n="replay" s={44} /><h2>This play cannot be replayed yet</h2><p>{play.cameraMoved ? 'The camera moved during the play, so positions in yards would be wrong.' : 'Map the field, follow the players and set each one\'s team first.'}</p><a class="btn go" href={href('film', { game: play.gameId, play: play.id, step: play.cameraMoved || !info.mapped ? 'map' : 'track' })}>Finish this play</a></div>}
     </>
   );
@@ -46,17 +60,17 @@ const GONE: Record<Gone, string> = { snap: 'the app could not tell who took the 
 const guessed = (p: Play) => !!p.auto && !p.auto.told && p.tracks.some((k) => k.id === p.passerId);
 const ROAM = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'];
 
-function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project; info: PlayInfo; focus?: string; both: boolean; swap: () => void; facts: boolean }) {
+function Player({ proj, info: real, raw, focus, both, swap, facts }: { proj: Project; info: PlayInfo; /** The play as it is stored, without what the app only shows. */ raw: Play; focus?: string; both: boolean; swap: () => void; facts: boolean }) {
   const game = proj.games.find((g) => g.id === real.play.gameId)!, source = useSource(both ? game.id : undefined, game.demo), look = useRef<Look>({ z: 1, x: 0, y: 0 });
   // "What if?": each step is a full version of the play, so undo simply drops the last one. The real play is never touched.
   const [steps, setSteps] = useState<Change[]>([]), top = steps[steps.length - 1], [placing, setPlacing] = useState(false);
-  const info = useMemo(() => (top ? whatIf(top, proj.field) : real), [top, real, proj.field]);
+  const info = useMemo(() => (top ? whatIf(top, proj.field) : real), [top, real, proj.field]), past = useMemo(() => (info.mapped ? duels(info, proj.field).filter((d) => d.kind === 'past').map((d) => d.t) : []), [info, proj.field]);
   const since = useMemo(() => { const o: Record<string, number> = {}; for (const c of steps) for (const id of Object.keys(c.moves)) o[id] ??= forkTime(c); return o; }, [steps]);
   const board = useMemo(() => { if (!top || !placing) return null; const o = new Map<string, Placed>(); for (const [id, l] of Object.entries(top.moves)) { const e = l[l.length - 1], b = l[Math.max(0, l.length - 5)], s = b === e ? at(top.base.players.find((p) => p.id === id)!.path, forkTime(top), 99)! : b; o.set(id, { ...e, heading: Math.atan2(e.y - s.y, e.x - s.x) }); } return o; }, [top, placing]);
   const { play } = info, m = play.moments, from = Math.max(play.start, Math.min(play.end - 0.5, (m.snap ?? play.start) - 0.8));
-  const [view, setView] = useState<'3d' | '2d'>('3d'), [cam, setCam] = useState<CamMode>('free'), [sel, setSel] = useState<string | undefined>(focus);
-  const [t, setT] = useState(from), [on, setOn] = useState(false), [rate, setRate] = useState<Rate>('1'), [routes, setRoutes] = useState<RouteMode>('offence');
-  const [space, setSpace] = useState(false), [again, setAgain] = useState(false), [big, setBig] = useState(false), [fail, setFail] = useState(''), [clip, setClip] = useState<'' | 'saving' | string>(''), [ready, setReady] = useState(false), [smooth, setSmooth] = useState(() => smoothLines());
+  const [view, setView] = useState<'3d' | '2d'>(broken ? '2d' : kept.view), [cam, setCam] = useState<CamMode>(kept.cam), [sel, setSel] = useState<string | undefined>(focus ?? (ridden(kept.cam) ? rider(real) : undefined));
+  const [t, setT] = useState(from), [on, setOn] = useState(false), [rate, setRate] = useState<Rate>(kept.rate), [routes, setRoutes] = useState<RouteMode>(kept.routes);
+  const [space, setSpace] = useState(false), [again, setAgain] = useState(false), [big, setBig] = useState(false), [fail, setFail] = useState(broken), [clip, setClip] = useState<'' | 'saving' | string>(''), [ready, setReady] = useState(false), [smooth, setSmooth] = useState(() => smoothLines());
   const stage = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), bar = useRef<HTMLInputElement>(null), scene = useRef<Scene3D | null>(null), clock = useRef(t), rec = useRef<{ stop: (save: boolean) => void } | null>(null);
   /** Move to a moment. The picture follows at once; the page around it only needs a few updates a second. */
   const show = (v: number, quiet = false) => { clock.current = v; scene.current?.setTime(v); if (bar.current) { bar.current.value = String(v); bar.current.style.setProperty('--p', `${((v - play.start) / (play.end - play.start)) * 100}%`); } if (!quiet) setT(v); };
@@ -73,21 +87,22 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
     Promise.all([import('./scene3d'), document.fonts.load('700 46px "Barlow Condensed"')]).then(([{ Scene3D }]) => {
       if (gone || !host.current) return;
       try {
-        const s = new Scene3D(host.current, proj.field, proj); s.set({ routes, space, smooth }); s.load(real); s.setTime(clock.current); s.setMode(cam, sel);
-        s.onPick = (id) => setSel((old) => (old === id ? undefined : id)); s.onMove = (id, l) => moved.current(id, l); s.onGrab = () => grab.current(); scene.current = s; setReady(true);
-      } catch (e) { console.error(e); setFail('This browser could not start 3D graphics, so the 2D view is shown.'); setView('2d'); }
+        const s = new Scene3D(host.current, proj.field, proj); s.set({ routes, space, smooth }); s.load(real); s.setTime(clock.current); s.setMode(cam, sel); if (kept.spot) s.putBack(kept.spot);
+        s.onPick = (id) => setSel((old) => (old === id ? undefined : id)); s.onMove = (id, l) => moved.current(id, l); s.onGrab = () => grab.current(); s.onLost = () => { setFail(broken = 'The graphics card stopped answering, so the 2D view is shown. Reload the page to try 3D again.'); setView('2d'); }; scene.current = s; setReady(true);
+      } catch (e) { console.error(e); setFail(broken = 'This browser could not start 3D graphics, so the 2D view is shown.'); setView('2d'); }
     });
-    return () => { gone = true; rec.current?.stop(false); scene.current?.dispose(); scene.current = null; setReady(false); };
+    return () => { gone = true; rec.current?.stop(false); if (scene.current) kept.spot = scene.current.spot3(); scene.current?.dispose(); scene.current = null; setReady(false); };
   }, [view, real]);
   useEffect(() => { const s = scene.current; if (!s) return; s.show(top ? { info, from: since } : null); s.setBoard(board); s.setTime(clock.current); }, [ready, info, board]);
   useEffect(() => { if (scene.current) scene.current.canDrag = !on && clip !== 'saving'; }, [ready, on, clip]);
   useEffect(() => { scene.current?.setMode(cam, sel); }, [cam, sel]);
+  useEffect(() => { Object.assign(kept, { cam, routes, rate }); if (!fail) kept.view = view; if (sel) kept.with = { id: sel, job: sel === real.play.passerId ? 'passer' : sel === real.play.targetId ? 'target' : 'other' }; }, [cam, view, routes, rate, sel]);
   useEffect(() => { scene.current?.set({ routes, space, smooth }); }, [routes, space, smooth]);
   useEffect(() => {
     if (!on) return;
     let raf = 0, last = performance.now(), told = 0, over = false;
     // While both run, the video leads and the replay shows the video's own time, so they cannot drift apart.
-    const speed = () => { const now = clock.current, key = [m.throw, m.catch, m.pull].some((k) => k !== undefined && now > k - 0.45 && now < k + 0.25); return rate === 'auto' ? (key ? 0.3 : 1) : Number(rate); };
+    const speed = () => { const now = clock.current, key = [m.throw, m.catch, m.pull, ...past].some((k) => k !== undefined && now > k - 0.45 && now < k + 0.25); return rate === 'auto' ? (key ? 0.3 : 1) : Number(rate); };
     const roll = () => {
       if (!source || clock.current >= real.play.end - 0.05) { lead.current = 'own'; return; }
       lead.current = 'wait'; want.current = null; source.pause();
@@ -98,15 +113,21 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
       if (lead.current === 'video' && source) {
         // Past the end of the real play, a "What if?" version runs on alone. The same if the video stops by itself.
         if (now >= real.play.end - 0.01 || !source.playing) { lead.current = 'own'; source.pause(); }
-        else { const v = speed(); if (source.rate !== v) source.rate = v; next = Math.max(now, source.time); }
+        else {
+          // The video's own time moves on in jumps of a whole picture. The replay runs evenly and is only pulled gently towards it.
+          const v = speed(), off = source.time - now; if (source.rate !== v) source.rate = v; next = Math.abs(off) > 0.25 ? Math.max(now, source.time) : now + dt * v * Math.max(0, Math.min(2, 1 + (off / v) * 4));
+        }
       } else if (lead.current === 'own') next = now + dt * speed();
-      if (next >= play.end) { if (again && !rec.current) { seek(top ? forkTime(top) : from); roll(); raf = requestAnimationFrame(loop); return; } seek(play.end); setOn(false); rec.current?.stop(true); return; }
+      if (next >= play.end) { if (again && !rec.current && performance.now() - touched < ALONE) { seek(top ? forkTime(top) : from); roll(); raf = requestAnimationFrame(loop); return; } seek(play.end); setOn(false); rec.current?.stop(true); return; }
       const quiet = view === '3d' && n - told < 110; if (!quiet) told = n; show(next, quiet); raf = requestAnimationFrame(loop);
     };
     roll(); raf = requestAnimationFrame(loop); return () => { over = true; cancelAnimationFrame(raf); if (lead.current !== 'own') { lead.current = 'own'; source?.pause(); void follow(); } };
   }, [on, rate, again, view, info, source, clip === 'saving']);
   useEffect(() => { saving = clip === 'saving'; if (!clip || saving) return; const id = setTimeout(() => setClip(''), 5000); return () => clearTimeout(id); }, [clip]);
   useEffect(() => () => { saving = false; }, []);
+
+  // Nobody can see it, so it waits. A clip that is being saved goes on.
+  useEffect(() => { const l = () => { if (document.hidden && !rec.current) setOn(false); }; document.addEventListener('visibilitychange', l); return () => document.removeEventListener('visibilitychange', l); }, []);
 
   const toggle = () => { setPlacing(false); if (!on && clock.current >= play.end - 0.02) seek(top ? forkTime(top) : from); setOn(!on); };
   const jump = (v: number) => { setPlacing(false); setOn(false); seek(v); };
@@ -144,7 +165,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
     const s = scene.current, type = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((k) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(k)), src = host.current?.querySelector('canvas');
     if (!s || !src || !type) { setClip('This browser cannot save video. Try Chrome or Edge.'); return; }
     const two = source ? 2 : 1, k = Math.min(1, (source ? 960 : 1280) / src.width), c = document.createElement('canvas'), w = Math.round((src.width * k) / 2) * 2; c.width = w * two; c.height = Math.round((src.height * k) / 2) * 2;
-    const g = c.getContext('2d')!, u = Math.max(13, c.height / 34), title = top ? `What if?  ${playTitle(proj, play)}` : `${playTitle(proj, play)}  ·  ${outcome(proj, info)}`, note = `${top ? 'A coach\'s idea, not what really happened. ' : ''}${proj.id === 'demo' ? 'Made-up demo. ' : ''}Movement and ball path are estimated${hidden ? '. Dark label: not seen in the video' : ''}`;
+    const g = c.getContext('2d')!, u = Math.max(13, c.height / 34), title = top ? `What if?  ${playTitle(proj, play)}` : `${playTitle(proj, play)}  ·  ${outcome(proj, { ...info, play: raw })}`, note = `${top ? 'A coach\'s idea, not what really happened. ' : ''}${proj.id === 'demo' ? 'Made-up demo. ' : ''}Movement and ball path are estimated${hidden ? '. Dark label: not seen in the video' : ''}`;
     /** The real video as it is framed on screen, on the left half. */
     const left = () => {
       if (!source) return;
@@ -160,8 +181,8 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
   };
 
   const lost = info.players.some((p) => isUnseen(p, t)), hidden = info.players.some((p) => missed(p, play.start, play.end));
-  const gone = ballGone(info, t, proj.field), better = betterOption(real), chosen = info.players.find((p) => p.id === sel), span = play.end - play.start, here = view === '3d' && cam === 'eyes' ? `Seeing what ${name(sel)} could see. ` : view === '3d' && cam === 'follow' ? `Following ${name(sel)}. ` : '';
-  const marks = (['snap', 'throw', 'catch', 'pull'] as const).filter((k) => m[k] !== undefined), LABEL = { snap: 'Snap', throw: 'Throw', catch: play.result === 'incomplete' ? 'Ball lands' : 'Catch', pull: 'Flag pull' };
+  const gone = ballGone(info, t, proj.field), better = betterOption({ ...real, play: raw }), chosen = info.players.find((p) => p.id === sel), span = play.end - play.start, here = view === '3d' && cam === 'eyes' ? `Seeing what ${name(sel)} could see. ` : view === '3d' && cam === 'follow' ? `Following ${name(sel)}. ` : '';
+  const marks = (['snap', 'throw', 'catch', 'pull'] as const).filter((k) => m[k] !== undefined), LABEL = { snap: 'Snap', throw: 'Throw', catch: play.result === 'incomplete' ? 'Ball lands' : 'Catch', pull: real.ending === 'pull' ? 'Flag pull?' : 'Flag pull' };
   const ball = top && ballChoice(top.base, forkTime(top), proj.field), mates = top ? top.base.players.filter((p) => p.side === play.offense && p.id !== ball?.holder) : [], plan = top ? (typeof top.ball === 'object' ? top.ball.to : top.ball) : 'real';
   const last = placing && top ? Object.keys(top.moves).filter((id) => top.moves[id] !== steps[steps.length - 2]?.moves[id]).pop() ?? Object.keys(top.moves).pop() : undefined, run = last && top ? effort(top, last) : null;
   // Without a marked throw nothing was counted yet, but with fewer defenders than receivers the space is never shown.
@@ -210,7 +231,7 @@ function Player({ proj, info: real, focus, both, swap, facts }: { proj: Project;
         </div>
       </div>
       <div class="facts">
-        {real.play.auto && !top && <BallPanel play={real.play} info={real} chosen={chosen?.id} name={name} now={() => clock.current} pick={setSel} off={clip === 'saving'} />}
+        {real.play.auto && !top && <BallPanel play={raw} info={real} chosen={chosen?.id} name={name} now={() => clock.current} pick={setSel} off={clip === 'saving'} />}
         <div class="panel stack"><h2>{top ? 'What really happened' : 'What happened'}</h2>
           <div class="stats two"><div class="stat"><b class="num">{real.gain ?? '–'}</b><span>yards gained</span></div><div class="stat"><b class="num">{f1(real.timeToThrow)}</b><span>seconds to throw</span></div>{real.throwAt && <div class="stat"><b class="num">{Math.round(real.throwAt.depth)}</b><span>yards downfield (est.)</span></div>}{real.yac !== undefined && <div class="stat"><b class="num">{Math.round(real.yac)}</b><span>yards after catch (est.)</span></div>}</div>
           {space && !few && (short > 0 || !spaceAt(info, t, board ?? undefined).length) && <p class="small muted">Show space: {!spaceAt(info, t, board ?? undefined).length ? 'too few defenders are in the picture at this moment to show it.' : 'not every defender is in the picture at this moment, so someone may be closer than shown.'}</p>}
@@ -241,7 +262,7 @@ function Moments({ list, now, off, jump }: { list: { label: string; t: number; k
 
 /** Says what the app assumes about the ball, and lets a coach put it right by clicking players in the replay. */
 function BallPanel({ play, info, chosen, name, now, pick, off }: { play: Play; info: PlayInfo; chosen?: string; name: (id?: string) => string; now: () => number; pick: (id: string) => void; off: boolean }) {
-  const m = play.moments, has = (id?: string) => info.players.some((p) => p.id === id), mine = info.players.find((p) => p.id === chosen && p.side === play.offense)?.id, set = (fn: (p: Play) => void) => { setNote(''); editPlay(play.id, fn); }, [note, setNote] = useState('');
+  const m = play.moments, has = (id?: string) => info.players.some((p) => p.id === id), mine = info.players.find((p) => p.id === chosen && p.side === play.offense)?.id, rival = info.players.find((p) => p.id === chosen && (p.side === play.offense) === (play.result === 'interception'))?.id, set = (fn: (p: Play) => void) => { setNote(''); editPlay(play.id, fn); }, [note, setNote] = useState('');
   const who = (id?: string, lead = true) => <button class="link" onClick={() => pick(id!)} title="Highlight this player">{name(id) === 'Unnamed player' ? (lead ? 'This player' : 'this player') : name(id)}</button>, after = (what: string, fn: (p: Play, t: number) => void) => () => { const t = now(); if (t < (m.snap ?? play.start) + 0.3) setNote(`First move to the moment of the ${what}.`); else set((p) => fn(p, t)); };
   const told = m.throw !== undefined || m.catch !== undefined || !!play.targetId || !!play.result;
   return <div class="panel stack" data-tour="ball"><h2>The ball</h2>
@@ -249,11 +270,15 @@ function BallPanel({ play, info, chosen, name, now, pick, off }: { play: Play; i
     {mine ? <><span class="small muted">What did {name(mine) === 'Unnamed player' ? 'the highlighted player' : name(mine)} do?</span><div class="row"><button class="btn sm" disabled={off} onClick={() => set((p) => { tookSnap(p, mine); if (p.targetId === mine) p.targetId = undefined; })}>Took the snap</button>
       <button class="btn sm" disabled={off || mine === play.passerId} onClick={after('catch', (p, t) => { p.targetId = mine; p.result = 'complete'; p.moments.catch = t; if (p.moments.throw !== undefined && p.moments.throw >= t) delete p.moments.throw; })}>Caught it now</button>
       <button class="btn sm" disabled={off} onClick={() => set((p) => { p.targetId = mine; p.result = 'run'; delete p.moments.throw; delete p.moments.catch; })}>Ran with it</button></div></>
-      : <span class="small muted">{chosen ? 'That player is on defence. ' : ''}To put this right, click a player with the ball on the field, then say what they did.</span>}
+      : <span class="small muted">{chosen ? '' : 'To put this right, click a player on the field, then say what they did.'}</span>}
     {note && <span class="small" role="status">{note}</span>}
-    {unchecked(play) && <div class="row"><button class="btn sm" disabled={off} onClick={() => set((p) => { p.auto!.agreed = true; p.auto!.doubts = p.auto!.doubts.filter((k) => k !== 'ball'); })}>That's right</button><span class="small muted">Only throws you agree with count in the numbers.</span></div>}
+    {info.ending === 'pull' ? <p class="small">It looks like {who(info.play.pullerId, false)} pulled the flag.</p> : info.ending === 'goal' ? <p class="small">It looks like the runner made it into the end zone.</p> : play.pullerId && has(play.pullerId) && m.pull !== undefined ? <p class="small">{who(play.pullerId)} pulled the flag.</p> : null}
+    {rival && <><span class="small muted">What did {name(rival) === 'Unnamed player' ? 'the highlighted player' : name(rival)} do?</span><div class="row"><button class="btn sm" disabled={off} onClick={after('flag pull', (p, t) => { p.moments.pull = t; p.pullerId = rival; p.missedPullIds = p.missedPullIds?.filter((k) => k !== rival); })}>Pulled the flag now</button>
+      <button class="btn sm" disabled={off} onClick={() => set((p) => { p.missedPullIds = [...new Set([...(p.missedPullIds ?? []), rival])]; if (p.pullerId === rival) { delete p.pullerId; delete p.moments.pull; } if (p.auto?.saw && info.ending === 'pull' && info.play.pullerId === rival) { delete p.auto.saw.pull; delete p.auto.saw.pullerId; } })}>Missed the flag</button></div></>}
+    {(unchecked(play) || info.ending) && <div class="row"><button class="btn sm" disabled={off} onClick={() => set((p) => { p.auto!.agreed = true; if (info.ending === 'pull') { p.moments.pull = info.play.moments.pull; p.pullerId = info.play.pullerId; } else if (info.ending === 'goal') p.touchdown = true; p.auto!.doubts = p.auto!.doubts.filter((k) => k !== 'ball'); })}>That's right</button><span class="small muted">Only throws you agree with count in the numbers.</span></div>}
     <div class="row">{has(play.passerId) && <button class="btn sm" disabled={off} onClick={after('throw', (p, t) => { p.moments.throw = t; if (p.result === 'run') p.result = undefined; if (p.moments.catch !== undefined && p.moments.catch <= t) delete p.moments.catch; })}>Thrown now</button>}
       {m.throw !== undefined && play.result === 'complete' && <button class="btn sm" disabled={off} title="The ball reached this player but was not caught" onClick={() => set((p) => { p.result = 'incomplete'; })}>It was dropped</button>}
+      {(info.ending === 'pull' || m.pull !== undefined) && <button class="link small" disabled={off} onClick={() => set((p) => { delete p.moments.pull; delete p.pullerId; if (p.auto?.saw) { delete p.auto.saw.pull; delete p.auto.saw.pullerId; } })}>No flag was pulled</button>}
       {told && <button class="link small" disabled={off} onClick={() => set((p) => { delete p.moments.throw; delete p.moments.catch; delete p.targetId; delete p.result; })}>Clear the throw and catch</button>}</div>
   </div>;
 }

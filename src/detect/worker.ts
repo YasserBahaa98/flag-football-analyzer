@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 // Runs RF-DETR off the main thread so the page stays responsive.
 import type * as Ort from 'onnxruntime-web';
+import { Card, gaveUp, HEAVY } from '../core/care';
 import checkUrl from './check.webp?url';
 import { openCard, type Answer } from './card';
 import { repairHalf, settle } from './half';
@@ -9,9 +10,9 @@ import { agree, CHECK, shirt, SIZE, type Box, type Person } from './boxes';
 const PERSON = 1; // COCO category id used by this export
 
 export type ModelUrls = Record<'half' | 'full' | 'cpu', string>;
-export type Engine = { engine: 'gpu' | 'cpu'; model: keyof ModelUrls; threads: number; /** How many of these work side by side. */ copies: number; batch: number; /** The steps on the graphics card are replayed from a recording. */ recorded: boolean; card: string; ms: number; notes: string[] };
+export type Engine = { engine: 'gpu' | 'cpu'; model: keyof ModelUrls; threads: number; /** How many of these work side by side. */ copies: number; batch: number; /** The steps on the graphics card are replayed from a recording. */ recorded: boolean; card: string; ms: number; notes: string[]; /** The graphics card or its driver gave up while it was tried out. */ upset?: boolean };
 export type WorkerRequest =
-  | { type: 'load'; modelUrls: ModelUrls; forceCpu?: boolean; /** Only the usual way of running, without a recording. */ plain?: boolean }
+  | { type: 'load'; modelUrls: ModelUrls; forceCpu?: boolean; /** Only the usual way of running, without a recording. */ plain?: boolean; /** How long the graphics card rests after each round. */ rest: number }
   | { type: 'detect'; id: number; pictures: ArrayBuffer[]; threshold: number };
 export type WorkerReply =
   | { type: 'progress'; loaded: number; total: number }
@@ -22,7 +23,7 @@ export type WorkerReply =
 let ort: typeof Ort;
 /** One way of running the AI: how many pictures it takes at once, and how many rounds may be on their way. */
 type Runner = { batch: number; lanes: number; look: (input: Float32Array) => Promise<Answer>; close: () => Promise<unknown> };
-let runner: Runner | null = null;
+let runner: Runner | null = null, card0: Card | null = null;
 const reply = (m: WorkerReply) => postMessage(m);
 
 async function download(url: string): Promise<Uint8Array> {
@@ -89,14 +90,15 @@ async function trial(r: Runner): Promise<{ ok: boolean; found: string; ms: numbe
 
 type Adapter = { features: Set<string>; info?: { vendor?: string; architecture?: string; description?: string; isFallbackAdapter?: boolean } };
 async function load(req: Extract<WorkerRequest, { type: 'load' }>) {
-  const notes: string[] = [], gpu = (navigator as { gpu?: { requestAdapter(o?: object): Promise<Adapter | null> } }).gpu;
+  let upset = false; const notes: string[] = [], line = new Card(req.rest), watched = new Set<unknown>(), gpu = (navigator as { gpu?: { requestAdapter(o?: object): Promise<Adapter | null> } }).gpu;
   const adapter = req.forceCpu ? null : await gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null), info = adapter?.info, card = [info?.vendor, info?.architecture, info?.description].filter(Boolean).join(' ');
   if (!adapter) notes.push(gpu ? 'no graphics card offered' : 'browser has no WebGPU');
   else if (info?.isFallbackAdapter || info?.architecture === 'swiftshader') notes.push('the graphics card is only imitated');
   else {
     ort = await import('onnxruntime-web/webgpu'); ort.env.webgpu.powerPreference = 'high-performance';
+    let slow = false; const shut = async (r: Runner | null) => { if (r && !upset) await line.use(() => r.close()).catch(() => undefined); };
     for (const model of adapter.features.has('shader-f16') ? ['half', 'full'] as const : ['full'] as const) {
-      let best: Runner | null = null, ms = Infinity, recorded = false; const say = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 160);
+      if (slow || upset) break; let best: Runner | null = null, ms = Infinity, recorded = false; const say = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 160);
       try {
         const file = await download(req.modelUrls[model]); if (model === 'half' && !repairHalf(file)) throw new Error('the AI file has changed');
         // The usual way first. The recorded ways have to give the right answers too, and be faster on this very card.
@@ -104,15 +106,17 @@ async function load(req: Extract<WorkerRequest, { type: 'load' }>) {
         const ready = req.plain ? null : model === 'half' ? settle(file) : file;
         if (ready) for (const n of [2, 4]) ways.push({ name: `, recorded, ${n} at once`, open: async () => ({ ...await openCard(ort, ready, n), batch: n, lanes: 2 }) });
         for (const [i, way] of ways.entries()) {
-          let r: Runner | null = null;
-          try { r = await way.open(); const t = await trial(r); notes.push(`${model} on graphics card${way.name}: ${t.found}, ${t.ms.toFixed(1)} ms`); if (t.ok && t.ms < ms * (i ? 0.95 : 1)) { const old: Runner | null = best; best = r; r = old; ms = t.ms; recorded = i > 0; } }
-          catch (e) { notes.push(`${model} on graphics card${way.name} failed: ${say(e)}`); if (i) { await r?.close().catch(() => undefined); break; } }
-          await r?.close().catch(() => undefined); if (!best) break;
+          if (i && ms * (i === 1 ? 2 : 4) > HEAVY) break; let r = null as Runner | null, heavy = false;
+          try {
+            const t = await line.use(async () => { r = await way.open(); const dev = await ort.env.webgpu.device as unknown as { lost: Promise<object> }; if (dev && !watched.has(dev)) { watched.add(dev); line.watch(dev); } return trial(r); }, 120000), now = r as Runner | null; heavy = t.ms * (now?.batch ?? 1) > HEAVY;
+            notes.push(`${model} on graphics card${way.name}: ${t.found}, ${t.ms.toFixed(1)} ms${heavy ? ', too slow in one go' : ''}`); if (t.ok && !heavy && t.ms < ms * (i ? 0.95 : 1)) { const old: Runner | null = best; best = now; r = old; ms = t.ms; recorded = i > 0; } }
+          catch (e) { notes.push(`${model} on graphics card${way.name} failed: ${say(e)}`); upset ||= gaveUp(e); if (i || upset) { await shut(r); break; } }
+          await shut(r); if (!best) { slow = heavy; break; }
         }
         // A failed recording may have upset the card, so the winner has to prove itself once more.
-        if (best && (await trial(best)).ok) { runner = best; return reply({ type: 'ready', engine: 'gpu', model, threads: 1, copies: 1, batch: best.batch, recorded, card, ms, notes }); }
-      } catch (e) { notes.push(`${model} on graphics card failed: ${say(e)}`); }
-      await best?.close().catch(() => undefined);
+        const last: Runner | null = best; if (last && !upset && (await line.use(() => trial(last), 60000)).ok) { runner = last; card0 = line; return reply({ type: 'ready', engine: 'gpu', model, threads: 1, copies: 1, batch: last.batch, recorded, card, ms, notes }); }
+      } catch (e) { notes.push(`${model} on graphics card failed: ${say(e)}`); upset ||= gaveUp(e); }
+      await shut(best);
     }
     // Trying out the recorded ways must never cost someone their graphics card: start afresh without them.
     if (!req.plain && notes.some((n) => n.includes('recorded'))) throw new Error('recording upset the graphics card');
@@ -125,7 +129,7 @@ async function load(req: Extract<WorkerRequest, { type: 'load' }>) {
   // This version adjusts itself to each picture, so two at once would change its answers.
   runner = plain(await ort.InferenceSession.create(await download(req.modelUrls.cpu), { executionProviders: ['wasm'], freeDimensionOverrides: { batch_size: 1, height: SIZE, width: SIZE } }), 1);
   const t = await trial(runner); notes.push(`processor: ${t.found}, ${t.ms.toFixed(0)} ms`); if (!t.ok) throw new Error('The AI gave wrong answers on the test picture');
-  reply({ type: 'ready', engine: 'cpu', model: 'cpu', threads, copies, batch: 1, recorded: false, card, ms: t.ms, notes });
+  reply({ type: 'ready', engine: 'cpu', model: 'cpu', threads, copies, batch: 1, recorded: false, card, ms: t.ms, notes, upset });
 }
 
 type Job = { input: Float32Array; ok: (a: Answer) => void; no: (e: unknown) => void };
@@ -137,7 +141,7 @@ function pump() {
     const jobs = line.splice(0, r.batch), size = jobs[0].input.length, input = r.batch === 1 ? jobs[0].input : new Float32Array(size * r.batch);
     if (r.batch > 1) for (let i = 0; i < r.batch; i++) input.set((jobs[i] ?? jobs[0]).input, i * size);
     flying++;
-    r.look(input).then(({ boxes, logits }) => { const b = boxes.length / r.batch, l = logits.length / r.batch; jobs.forEach((j, at) => j.ok({ boxes: boxes.subarray(at * b, (at + 1) * b), logits: logits.subarray(at * l, (at + 1) * l) })); }, (e) => jobs.forEach((j) => j.no(e)))
+    (card0 ? card0.use(() => r.look(input)) : r.look(input)).then(({ boxes, logits }) => { const b = boxes.length / r.batch, l = logits.length / r.batch; jobs.forEach((j, at) => j.ok({ boxes: boxes.subarray(at * b, (at + 1) * b), logits: logits.subarray(at * l, (at + 1) * l) })); }, (e) => jobs.forEach((j) => j.no(e)))
       .finally(() => { flying--; pump(); });
   }
 }

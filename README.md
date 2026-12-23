@@ -30,11 +30,13 @@ Use Chrome or Edge on a computer for the film work. Reports are made for phones.
 
 1. **Film room.** Add a game, set how many play on each side, and choose the video. The app works through it and adds each play as soon as it is ready. Keep the page open. You can use other pages meanwhile. After the app has been improved, press **Go through the video again**: new replays take the place of the old ones, and plays you tagged, named or marked stay. The bin next to the game's name deletes a game.
 2. **Say which shirts are yours** when it asks. It then knows your team in the other plays too.
-3. **Check the plays.** Each one lists what the app was unsure about, such as the exact snap or the direction. In **Players**, click someone to say who it is, and fix mistakes with *Join*, *Split* and *Correct by clicking*. In **Field**, yellow lines are drawn over the real video so you can see whether the app understood the ground. The app reads the snap, the throw, the catch and who had the ball from the video. In **Tag**, correct what is wrong and add the flag pull and the rest: the app does not guess those.
+3. **Check the plays.** Each one lists what the app was unsure about, such as the exact snap or the direction. In **Players**, click someone to say who it is, and fix mistakes with *Join*, *Split* and *Correct by clicking*. In **Field**, yellow lines are drawn over the real video so you can see whether the app understood the ground. The app reads the snap, the throw, the catch and who had the ball from the video. In **Tag**, correct what is wrong and add the rest. The app also guesses who pulled the flag; that guess is often wrong, so it carries a question mark.
    - **By hand:** you can still mark where a play starts and ends, match 4 spots on the field when the camera stands still, and trace players yourself. **Do it all for me** builds the replay for a play you marked.
 4. **Notes.** Draw on the picture and leave a comment for a player.
 5. **Replay.** Watch the play in 3D: turn it with the mouse, roam freely, or pick the sideline, overhead, quarterback, defence or a player's own view. **Who was open at the throw?** compares every receiver's space, and **Show space** draws it on the field. **Save clip** makes a video for the team chat. The **Lines and view** button (sliders) chooses whose running lines are drawn. **Smooth lines**, in the same place, takes small wiggles out of them; switch it off to see them exactly as tracked. The **?** button lists the mouse and keyboard controls.
    - **Video side by side:** the real video and the 3D replay play together from one set of controls, at the same moment. Click a player in either one to highlight them in both. Scroll on the video to zoom in, drag to move the picture. With **What if?**, the left shows what really happened and the right shows your version. **Save clip** then saves both in one video. The demo game is made up, so there it shows a drawing instead of real footage. After reopening the app, choose the video file again first.
+   - **Flag pulls and duels:** signs over the players show a missed flag, a runner who got past, and the flag pull, and *Slow key moments* slows down there. **Flag pull?** with a question mark is the app's guess. Under **The ball**, press **That's right**, or click the right defender and press **Pulled the flag now** or **Missed the flag**.
+   - **The camera stays** as you chose it when you go to another play.
    - **Free roam:** drag to look around, W A S D to move, E and Q for up and down, Shift to go faster. It works while the play runs too.
    - **What if?** Pause at any moment and drag players to try something that did not happen. Their new lines are drawn in pink. Choose who gets the ball and whether the others carry on or stand still, then press **Play my version**. **Back to the real play** returns to the moment you paused. The real play is never changed, and your versions are not saved, so use **Save clip** to keep one.
 
@@ -88,9 +90,35 @@ The rules were adjusted on this same game, so expect worse on yours. Low, shaky 
 
 The last number went from 69 to 75 % after a mistake that this same test brought to light was put right, so 69 % is the fair one. Throws were found in 4 of 5 plays. On six harder plays that *were* used for tuning, the right figure went from 78 to 89 % of the moments and the ball from 31 to 90 %. All of this is one game with painted lines and a good camera spot, and five plays are few. Expect less on other videos.
 
+**What happened in the play.** The throw, the catch and the flag pull were marked by eye in 46 plays of that same game. "Everything right" means the passer, the moment of the throw (within 0.3 s), the moment of the catch (within 0.35 s), the receiver and the result:
+
+| What the app reads by itself | 13 plays never used for tuning | 33 plays used for tuning |
+|---|---|---|
+| Passer | 13 of 13 | 30 of 33 |
+| Throw | 13 of 13 | 28 of 33 |
+| Receiver | 13 of 13 | 28 of 33 |
+| Catch | 11 of 13 | 28 of 33 |
+| Complete, incomplete or intercepted | 11 of 13 | 24 of 33 |
+| Everything right | 9 of 13 | 23 of 33 |
+| Flag pull within half a second | 4 of 7 | 9 of 15 |
+| Who pulled it | 3 of 7 | 7 of 15 |
+
+A dropped pass is often shown as caught: look at those plays first. A play with no throw counts as right when the app shows no throw either. The 13 plays happen to be easier ones than the other 33.
+
 **Speed.** On a computer with an RTX 4060 graphics card and 20 cores, a 9:27 game takes 4:29, down from 9:34 before the speed work. That was measured before the app looked for the ball; the search for the ball adds time that has not been measured on a graphics card yet. Measured on a 4-core computer without a graphics card, on 30 seconds of edited highlights that are nearly all play: 281 seconds, down from 439 before the last speed work. (The search now finds more plays in such videos, so building them all takes longer.) Reading the video, which used to hold back computers with a graphics card, is about 8 times faster.  After each run, open **Speed report** under the result to see how long every step took, and download it to share. It holds times, computer type and counts, never video, pictures or names.
 
 **Graphics cards.** Before using a graphics card, the app looks at a test picture with known people in it. If the answer is wrong, it tries a more precise version of the AI, and then the processor.
+
+The app is also careful with the card:
+
+- **Nothing runs while nothing moves.** A paused replay draws no pictures at all, and a hidden tab pauses. A replay on repeat stops after five minutes without a touch.
+- The replay never draws more than about 75 pictures a second, or more than 2560 x 1440 points, however good the screen is.
+- The AI gives the card one piece of work at a time, across all open pages of the app, and lets it rest after each. If the card gets much slower, for example because it is hot, the rests get longer.
+- A card that needs more than a second for one piece of work is not used. If the card or its driver stops answering, the app stops sending work, and after two failures it leaves the card alone until the page is opened again.
+- Fifteen seconds after the work is done, the AI leaves the card.
+- In the film room you can choose **Gentle** (at most half of the time) or not to use the card at all.
+
+A web page cannot read a card's temperature. The card and its driver protect themselves against heat; these rules keep the app from asking too much in the first place.
 
 ### Other limits
 

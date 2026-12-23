@@ -2,13 +2,16 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { PlayInfo, PlayerInPlay } from '../core/analyze';
 import { ballAt, course, nearestOpponent, spaceAt, type Ball } from '../core/ball';
+import { GAP, sharpness } from '../core/care';
 import { calm } from '../core/line';
 import { cycleLength, gait, stepAt, type Step } from '../core/gait';
 import { at, between, type Sample } from '../core/motion';
+import { apart, duels, runnerAt, type Duel, type Shift } from '../core/duel';
 import type { Field, Project, Pt } from '../core/types';
 import { isUnseen, parts, standIn } from '../core/unseen';
 import { glide, type Stand } from './glide';
 import { Figure, football, KITS, type Pose } from './figure';
+import { rail, type Rail } from './rail';
 import { ground, groundMarks, HAZE, sky, SUN, surroundings } from './scenery';
 
 export type CamMode = 'free' | 'side' | 'above' | 'qb' | 'defence' | 'follow' | 'eyes' | 'roam';
@@ -22,7 +25,12 @@ const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2
 const bump = (t: number, a: number, peak: number, b: number) => (t <= a || t >= b ? 0 : ease(t < peak ? (t - a) / (peak - a) : (b - t) / (b - peak)));
 
 type Actor = { p: PlayerInPlay; /** Where they are drawn, also while nobody sees them. */ shown: Sample[]; fig: Figure; steps: Step[]; plate: T.Sprite; ring: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>; foot: T.Mesh; beam: T.Mesh; route: T.Group; mat: T.ShaderMaterial; number: string; name: string; key: string };
+/** A short message at the player it is about, with a ring that spreads on the grass. */
+type Sign = { t: number; long: number; id?: string; /** Shown there instead when the picture is seen through the player's own eyes. */ other?: string; at?: Pt; label: T.Sprite; ring: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial> };
 type View = { pos: T.Vector3; look: T.Vector3; up: T.Vector3; fov: number };
+
+/** Where the coach put the camera, seen from the ball: `ahead` counts the way the offence goes, so it also fits a play that goes the other way. */
+export type Spot3 = { mode: 'free' | 'roam'; ahead: number; up: number; z: number; look: { ahead: number; up: number; z: number }; yaw: number; pitch: number };
 
 type Label = { tex: T.Texture; ratio: number };
 /** A name plate with a small pointer below, dark for someone who is not seen in the video. `side` adds a second, differently coloured part, used for yards of space. */
@@ -71,8 +79,13 @@ export class Scene3D {
   private ball = football(); private group = new T.Group(); private sun = new T.DirectionalLight(0xfff0d6, 3); private ro: ResizeObserver;
   private flight: { mesh: T.Mesh; mat: T.ShaderMaterial; a: T.Vector3; b: T.Vector3 } | null = null;
   private gaps: { line: T.Mesh; mat: T.MeshBasicMaterial }[] = []; private plates = new Map<string, Label>();
-  private info!: PlayInfo; private real!: PlayInfo; private version: Version | null = null; private air = new T.Group(); private mine = new T.Group(); private t = 0; private raf = 0; private dirty = true; private gone = false; private W = 1; private H = 1;
-  private move: { from: Stand; to?: Stand; t0: number } | null = null; private freeSet = false; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private rail!: Rail; private info!: PlayInfo; private real!: PlayInfo; private version: Version | null = null; private air = new T.Group(); private mine = new T.Group(); private t = 0; private raf = 0; private gone = false; private W = 1; private H = 1;
+  private move: { from: Stand; to?: Stand; t0: number } | null = null; private freeSet = false; /** The view was turned by hand. */ private turned = false; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private duels: Duel[] = []; private aside: (k: number, t: number) => Shift = () => ({ x: 0, y: 0 }); private signs: Sign[] = [];
+  /** Something changed, so a new picture is needed. Without this nothing is drawn and nothing runs: a replay that stands still costs the graphics card nothing. */
+  private need = false; private get dirty() { return this.need; } private set dirty(v: boolean) { this.need = v; if (v) this.wake(); }
+  private inSight = true; private sight?: IntersectionObserver; private broken = false; private falls = 0; private last = 0; private sharp = 2;
+  /** The graphics card was taken away and did not come back. */ onLost?: () => void;
   mode: CamMode = 'free'; follow?: string; routes: RouteMode = 'offence'; space = false; smooth = true;
   private board: Map<string, Placed> | null = null; private drag: { a: Actor; pts: Pt[]; from: Pt; grip: T.Vector3; dist: number; live?: T.Mesh } | null = null;
   private yaw = 0; private pitch = 0; private held = new Set<string>(); private clock = performance.now();
@@ -82,8 +95,8 @@ export class Scene3D {
   onPick?: (id: string) => void;
 
   constructor(private host: HTMLElement, private field: Field, private proj: Project) {
-    this.gl = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.gl.setPixelRatio(Math.min(2, devicePixelRatio)); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = T.PCFShadowMap;
+    this.gl = new T.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+    this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = T.PCFShadowMap;
     this.gl.toneMapping = T.NeutralToneMapping; this.gl.toneMappingExposure = 1.02;
     this.gl.domElement.setAttribute('role', 'img'); this.gl.domElement.setAttribute('aria-label', '3D replay of the play');
     host.prepend(this.gl.domElement);
@@ -95,12 +108,23 @@ export class Scene3D {
     this.scene.add(sky(field.length / 2), ground(field, proj.teamName), surroundings(field));
     this.orbit = new OrbitControls(this.cam, this.gl.domElement);
     Object.assign(this.orbit, { maxPolarAngle: Math.PI / 2 - 0.04, minDistance: 3, maxDistance: 60, enableDamping: !this.calm, dampingFactor: 0.09 });
-    this.orbit.addEventListener('change', () => { this.dirty = true; });
+    this.orbit.addEventListener('change', () => { this.dirty = true; }); this.orbit.addEventListener('start', () => { this.turned = true; });
     this.picking();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host);
-    const loop = () => { if (this.gone) return; this.raf = requestAnimationFrame(loop); if (this.mode === 'free' && !this.move) this.orbit.update(); this.roam(); if (this.dirty || this.move) this.draw(); };
-    this.raf = requestAnimationFrame(loop);
+    this.sight = new IntersectionObserver((l) => { this.inSight = l[l.length - 1].isIntersecting; if (this.inSight) this.wake(); }); this.sight.observe(host);
+    // The driver started again, or the browser took the card away. Nothing is sent until it is back; the second time the replay gives up.
+    const el = this.gl.domElement; el.addEventListener('webglcontextlost', (e) => { if (this.gone) return; e.preventDefault(); this.broken = true; cancelAnimationFrame(this.raf); this.raf = 0; const n = ++this.falls; setTimeout(() => { if (!this.gone && this.broken && n === this.falls) this.onLost?.(); }, n > 1 ? 0 : 6000); });
+    el.addEventListener('webglcontextrestored', () => { this.broken = false; this.dirty = true; });
+    this.wake();
   }
+  /** Runs only while there is something to do, and never faster than `GAP`. */
+  private wake() { if (!this.raf && !this.gone && !this.broken) { if (performance.now() - this.last > 100) this.clock = performance.now(); this.raf = requestAnimationFrame(this.loop); } }
+  private loop = (now: number) => {
+    this.raf = 0; if (this.gone || this.broken) return; if (!this.inSight && !this.onFrame) return;
+    if (now - this.last < GAP) return this.wake(); this.last = now;
+    if (this.mode === 'free' && !this.move) this.orbit.update(); this.roam(); if (this.need || this.move) this.draw();
+    if (this.move || (this.mode === 'roam' && this.held.size)) this.wake();
+  };
 
   private at = (x: number, y: number, h = 0) => new T.Vector3(x, h, this.field.width / 2 - y);
   private spot = (p: Pt, h = 0) => this.at(p.x, p.y, h);
@@ -177,7 +201,7 @@ export class Scene3D {
       const thrown = m.throw ?? m.catch, end = (t: number) => (thrown !== undefined ? +(t >= thrown) : clamp((t - snap - 1) / 2));
       a.shown = standIn(p.path, play.start, play.end, f); a.steps = gait(a.shown, watch(p), (t) => { const k = end(t); return !offence ? [mix(3.2, 0.8, k), mix(5.6, 2.2, k)] : p.id === play.passerId ? [3.5, 5.5] : [0.8, 2.2]; });
     }
-    this.empty(this.air); this.flight = null; this.airPath(snap); this.dirty = true;
+    this.rail = rail(info, this.actors.map((a) => a.shown), f); this.empty(this.air); this.flight = null; this.duels = duels(info, f); this.aside = apart(this.actors.map((a) => a.shown), play.start, play.end); this.airPath(snap); this.signUp(); this.dirty = true;
   }
   private empty(g: T.Group) { g.traverse((o) => { const m = o as T.Mesh; m.geometry?.dispose(); (m.material as T.Material | undefined)?.dispose?.(); }); g.clear(); }
 
@@ -208,6 +232,31 @@ export class Scene3D {
     const spot = new T.Mesh(new T.RingGeometry(0.35, 0.45, 32), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false })); spot.rotation.x = -Math.PI / 2; spot.position.set(stop.x, 0.025, stop.z); spot.name = 'landing'; this.air.add(spot);
   }
 
+  /** The key moments, written where they happen. A question mark means that the app read it from the video and is not certain. */
+  private signUp() {
+    this.signs.forEach((s) => { this.group.remove(s.label, s.ring); s.label.material.map?.dispose(); s.label.material.dispose(); s.ring.geometry.dispose(); s.ring.material.dispose(); }); this.signs = [];
+    const { info } = this, p = info.play, m = p.moments, num = (id: string) => this.actors.find((a) => a.p.id === id)!.number, side = (id: string) => this.actors.find((a) => a.p.id === id)!.p.side, has = (id?: string) => (this.actors.some((a) => a.p.id === id) ? id : undefined);
+    const open = !!p.auto && !p.auto.agreed, doubt = open && p.auto!.doubts.includes('ball') ? '?' : '', dark = '#14201b';
+    const add = (t: number, long: number, id: string | undefined, l: Label, color: number, at?: Pt, other?: string) => {
+      if (!id && !at) return; const label = sprite(l); label.renderOrder = 12; label.visible = false; label.material.transparent = true; const ring = new T.Mesh(new T.PlaneGeometry(1.6, 1.6), new T.MeshBasicMaterial({ map: groundMarks().ring, color, transparent: true, depthWrite: false, toneMapped: false })); ring.rotation.x = -Math.PI / 2; ring.visible = false; this.group.add(label, ring); this.signs.push({ t, long, id, other, at, label, ring });
+    };
+    if (p.result !== 'run' && m.throw !== undefined) add(m.throw, 0.8, has(p.passerId), label(`Throw${doubt}`, dark), 0xfff3c4);
+    if (m.catch !== undefined && p.result !== 'run') {
+      const b = ballAt(info, m.catch + 1e-3, this.field), by = has(b?.by);
+      if (p.result === 'incomplete') { const q = ballAt(info, m.catch - 1e-3, this.field); if (q) add(m.catch, 1.4, undefined, label(`Not caught${doubt}`, '#8c2f1b'), 0xff8a6a, q); }
+      else if (p.result === 'interception') add(m.catch, 1.8, by, label(`Intercepted${doubt}`, '#8c2f1b'), 0xff8a6a); else add(m.catch, 1.1, by, label(`Catch${doubt}`, '#1c6b3c'), 0x9cf0b4);
+    }
+    for (const d of this.duels) if (d.kind === 'past') add(d.t + 0.12, 1.1, d.on, label('Got past', '#1c6b3c', { text: num(d.by), bg: PLATE[side(d.by)], ink: '#fff' }), 0x9cf0b4, undefined, d.by);
+    if (m.pull !== undefined) { const d = this.duels.find((q) => q.kind === 'pull'), ask = info.ending === 'pull' ? '?' : ''; add(m.pull, 2.4, d?.on ?? has(runnerAt(info, m.pull, this.field)), label(`Flag pulled${ask}`, dark, d && { text: `by ${num(d.by)}`, bg: '#ffd21a', ink: '#2a2200' }), 0xffd21a, undefined, d?.by); this.signs.forEach((s) => { if (s.t < m.pull! && s.t + s.long > m.pull!) s.long = Math.max(0.2, m.pull! - s.t); }); }
+    if (p.touchdown) { const t = this.scored(); if (t !== null) add(t, 3, has(this.runner()), label(info.ending === 'goal' ? 'In the end zone' : 'Touchdown', '#1c6b3c'), 0x9cf0b4); }
+  }
+  private runner() { const { play: p } = this.info; return ballAt(this.info, (p.moments.pull ?? p.end) - 1e-3, this.field)?.by; }
+  /** When the runner crossed the goal line, if that was seen. */
+  private scored(): number | null {
+    const { info, field: f } = this, p = info.play, id = this.runner(), q = info.players.find((k) => k.id === id); if (!p.touchdown || !q || q.side !== p.offense) return null;
+    const goal = p.dir > 0 ? f.length - f.endzone : f.endzone, s = between(q.path, p.moments.catch ?? p.moments.snap ?? p.start, p.end).find((k) => (k.x - goal) * p.dir >= 0); return s ? s.t : null;
+  }
+
   private plate(text: string, side: 'us' | 'them', yards?: number, dark = false): Label {
     const gap = yards === undefined ? '' : yards.toFixed(1), key = `${text}|${side}|${gap}|${dark}`; let l = this.plates.get(key);
     if (!l) { const open = Number(gap) >= 4, tight = Number(gap) < 2; l = label(text, PLATE[side], gap ? { text: `${gap} yd`, bg: open ? '#dff5e4' : tight ? '#3a1410' : '#fff0b8', ink: open ? '#0f4a2c' : tight ? '#ffd5c8' : '#4a3600' } : undefined, dark); this.plates.set(key, l); }
@@ -230,7 +279,7 @@ export class Scene3D {
     this.freeSet = true; this.dirty = true;
   }
   /** Free roam: walk or fly with the keys, look around with the mouse. */
-  key(code: string, down: boolean) { if (down) this.held.add(code); else this.held.delete(code); }
+  key(code: string, down: boolean) { if (down) { this.held.add(code); this.wake(); } else this.held.delete(code); }
   letGo() { this.held.clear(); }
   private roam() {
     const now = performance.now(), dt = Math.min(0.1, (now - this.clock) / 1000); this.clock = now; if (this.mode !== 'roam' || this.move) return;
@@ -238,7 +287,19 @@ export class Scene3D {
     if (ahead || side || up) { const v = (on('ShiftLeft', 'ShiftRight') ? 26 : 11) * dt, s = Math.sin(this.yaw), c = Math.cos(this.yaw), p = this.cam.position; p.x += (s * ahead - c * side) * v; p.z += (c * ahead + s * side) * v; p.y += up * v * 0.7; this.dirty = true; }
     if (this.dirty) { const p = this.cam.position, L = this.field.length; p.set(clamp(p.x, -45, L + 45), clamp(p.y, 0.6, 45), clamp(p.z, -60, 60)); this.cam.up.set(0, 1, 0); const k = Math.cos(this.pitch); this.cam.lookAt(p.x + Math.sin(this.yaw) * k, p.y + Math.sin(this.pitch), p.z + Math.cos(this.yaw) * k); this.cam.fov = this.fov(52); this.cam.updateProjectionMatrix(); }
   }
+  /** The camera's place, to put it back on the next play. Nothing when it stands where the app put it, or moves by itself. */
+  spot3(): Spot3 | null {
+    const { mode } = this; if (!this.info || (mode !== 'roam' && !(mode === 'free' && this.turned))) return null; const p = this.cam.position, o = this.orbit.target, { dir } = this.info.play, los = this.los();
+    return { mode, ahead: (p.x - los) * dir, up: p.y, z: p.z, look: { ahead: (o.x - los) * dir, up: o.y, z: o.z }, yaw: this.yaw * dir, pitch: this.pitch };
+  }
+  putBack(k: Spot3) {
+    if (k.mode !== this.mode) return; const { dir } = this.info.play, los = this.los(); this.move = null; this.cam.position.set(los + k.ahead * dir, k.up, k.z);
+    if (k.mode === 'free') { this.turned = true; this.orbit.target.set(los + k.look.ahead * dir, k.look.up, k.look.z); this.orbit.update(); } else { this.yaw = k.yaw * dir; this.pitch = k.pitch; }
+    this.dirty = true; this.roam();
+  }
+  private los() { return this.info.los ?? this.field.length / 2; }
   resetFree() {
+    this.turned = false;
     const los = this.info.los ?? this.field.length / 2, dir = this.info.play.dir, far = this.W / this.H < 1.1 ? 1.35 : 1;
     this.cam.up.set(0, 1, 0); this.cam.position.set(los - dir * 9 * far, 8.5 * far, 17 * far); this.orbit.target.set(los + dir * 5.5, 0.4, -0.5); this.cam.fov = this.fov(42); this.cam.updateProjectionMatrix(); this.orbit.update(); this.dirty = true;
     // A quarterback who stands deep would be outside the picture, ball and all: step back until they are in it.
@@ -249,17 +310,8 @@ export class Scene3D {
   /** Keeps enough width in view on a tall phone screen. */
   private fov(base: number) { const a = this.W / this.H, need = 2 * Math.atan(Math.tan((base * Math.PI) / 360) * 1.25); return a >= 1.25 ? base : Math.min(82, ((2 * Math.atan(Math.tan(need / 2) / a)) * 180) / Math.PI); }
 
-  /** The middle of the action, averaged over a second so the camera never jerks. */
-  private focus(t: number): T.Vector3 {
-    const { info, field } = this, p = info.play, sum = new T.Vector3(); let n = 0;
-    for (let i = -6; i <= 6; i++) { const u = clamp(t + i * 0.1, p.start, p.end), b = ballAt(info, u, field); if (b) { sum.add(this.at(b.x, b.y)); n++; continue; }
-      // Where the ball is not known, the middle of the offence stands in for it, so the camera keeps up with the play.
-      const l = info.players.flatMap((q) => { const s = q.side === p.offense && at(q.path, u, 0.6); return s ? [s] : []; }); if (l.length) { sum.add(this.at(l.reduce((k, s) => k + s.x, 0) / l.length, l.reduce((k, s) => k + s.y, 0) / l.length)); n++; } }
-    return n ? sum.divideScalar(n) : this.at(info.los ?? field.length / 2, field.width / 2);
-  }
-
   private view(t: number): View {
-    const { info, field: f } = this, p = info.play, dir = p.dir, los = info.los ?? f.length / 2, up = new T.Vector3(0, 1, 0), c = this.focus(t);
+    const { info, field: f } = this, p = info.play, dir = p.dir, los = info.los ?? f.length / 2, up = new T.Vector3(0, 1, 0), g = this.rail(t), c = this.at(g.x, g.y);
     const smooth = (id: string | undefined, span: number) => { const q = this.actors.find((k) => k.p.id === id); if (!q) return null; const s = new T.Vector3(); let n = 0; for (let i = -4; i <= 4; i++) { const a = at(q.shown, t + (i * span) / 4, 9); if (a) { s.add(this.spot(a)); n++; } } return n ? s.divideScalar(n) : null; };
     if (this.mode === 'above') {
       const xs = info.players.flatMap((q) => between(q.path, p.moments.snap ?? p.start, p.moments.pull ?? p.end).map((s) => s.x)), a = Math.min(los - 7, ...xs), b = Math.max(los + 7, ...xs), fov = 34, tan = Math.tan((fov * Math.PI) / 360);
@@ -268,9 +320,8 @@ export class Scene3D {
       const h = Math.max((b - a + 4) / 2 / tan, (f.width + 3) / 2 / tan / (this.W / this.H)); const look = new T.Vector3((a + b) / 2, 0, 0); return { pos: look.clone().setY(h), look, up: new T.Vector3(dir, 0, 0), fov };
     }
     if (this.mode === 'side') {
-      // Keeps every player in the picture, leaning towards the ball. Averaged over time so it glides.
-      let a = 0, b = 0, n = 0; for (let i = -5; i <= 5; i++) { const xs = info.players.flatMap((q) => { const s = at(q.path, t + i * 0.12, 1); return s ? [s.x] : []; }); if (xs.length) { a += Math.min(...xs); b += Math.max(...xs); n++; } }
-      const lo = n ? a / n : c.x - 8, hi = n ? b / n : c.x + 8, half = (hi - lo) / 2, x = (lo + hi) / 2 + clamp((c.x - (lo + hi) / 2) * 0.25, -2, 2), fov = (2 * Math.atan((half + 3.5) / 17 / (this.W / this.H)) * 180) / Math.PI;
+      // Keeps every player in the picture, leaning towards the ball.
+      const mid = (g.lo + g.hi) / 2, half = (g.hi - g.lo) / 2, x = mid + 2 * Math.tanh(((c.x - mid) * 0.25) / 2), fov = (2 * Math.atan((half + 3.5) / 17 / (this.W / this.H)) * 180) / Math.PI;
       return { pos: new T.Vector3(x * 0.9 + (los + dir * 5) * 0.1, 8, f.width / 2 + 12), look: new T.Vector3(x, 0.8, c.z * 0.35), up, fov: clamp(fov, 33, 62) };
     }
     if (this.mode === 'defence') return { pos: new T.Vector3(Math.max(los * dir + 25, c.x * dir + 19) * dir, 8.5, c.z * 0.25), look: new T.Vector3(c.x * 0.5 + los * 0.5, 0.6, c.z * 0.5), up, fov: this.fov(42) };
@@ -289,13 +340,14 @@ export class Scene3D {
     const ballPos = ball && this.spot(ball, ball.z);
     if (ballPos && ball!.k !== undefined && this.flight) ballPos.addScaledVector(this.flight.a, 1 - ball!.k!);
     const catcher = p.result === 'interception' && land !== undefined ? nearestOpponent(info, p.targetId, land) : p.targetId;
-    const pulled = m.pull !== undefined && t >= m.pull, runner = p.result === 'interception' ? undefined : p.targetId ?? p.passerId;
+    const pulled = m.pull !== undefined && t >= m.pull, pull = this.duels.find((d) => d.kind === 'pull'), runner = pull?.on, scored = this.scored(); let grabbed: T.Vector3 | null = null;
     const center = start?.centre && this.actors.find((a) => a.p.id === start.centre);
     let held: T.Vector3 | null = null, aim: T.Vector3 | null = null;
-    for (const a of this.actors) {
+    for (const [n, a] of this.actors.entries()) {
       const s0 = at(a.shown, t, 60), s = s0 && { ...s0 }, g = stepAt(a.steps, t); if (!s || !g) { a.fig.root.visible = false; continue; }
       const put = this.board?.get(id0(a)), dragged = this.drag?.a === a;
       if (put) { s.x = put.x; s.y = put.y; g.heading = put.heading; g.speed = dragged ? 4 : 0; g.forward = 1; g.lean = 0; if (dragged) g.phase = (this.drag!.dist / cycleLength(4)) * 2 * Math.PI; }
+      else { const o = this.aside(n, t); s.x += o.x; s.y += o.y; }
       const offence = a.p.side === p.offense, root = a.fig.root, id = a.p.id;
       root.visible = true; root.position.copy(this.spot(s)); root.rotation.y = Math.atan2(Math.cos(g.heading), -Math.sin(g.heading));
       const away = clamp((t - snap) / 0.3), v = g.speed, fwd = V(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y)), side = V(-fwd.z, 0, fwd.x), here = root.position;
@@ -316,29 +368,54 @@ export class Scene3D {
         pose.twist = -0.55 * ease(up) + 1.0 * ease(go) - 0.45 * ease(after); pose.bend = 0.16 * ease(go) * off; if (t < m.throw) pose.crouch *= 1 - up;
       } else if (has && t < (m.throw ?? Infinity)) { const h = spot(0.24, 0.2, 1.2); pose.right = { at: h, w: 1 }; }
       if (id === catcher && land !== undefined && m.throw !== undefined && (m.catch !== undefined || p.result === 'interception' || p.result === 'incomplete')) {
+        pose.hop = 0.2 * bump(t, land - 0.26, land, land + 0.24);
         const w = bump(t, land - 0.5, land - 0.08, land + 0.35), b = ballAt(info, land - 1e-3, f);
         if (w > 0 && b && ballPos) { const to = t < land ? this.spot(b, b.z).lerp(ballPos, 0.35) : spot(0.3, 0, 1.35); pose.right = { at: to.clone().addScaledVector(side, 0.09), w }; pose.left = { at: to.clone().addScaledVector(side, -0.09), w }; }
         if (has && t > land) { const k = clamp((t - land) / 0.35), h = spot(0.3, 0, 1.35).lerp(spot(0.17, 0.27, 1.2), k); pose.right = { at: h, w: 1 }; if (k < 1) pose.left = { at: h.clone().addScaledVector(side, -0.14), w: 1 - k }; }
       }
-      const victim = runner && this.actors.find((q) => q.p.id === runner);
-      if (m.pull !== undefined && id === p.pullerId && victim) {
-        const e = at(victim.p.path, Math.min(t, m.pull), 1), w = bump(t, m.pull - 0.45, m.pull, m.pull + 1.4);
-        if (e && w > 0) { const reach = this.spot(e, 0.95), raise = clamp((t - m.pull) / 0.45); if (!pulled) pose.bend = 0.45 * w; const to = reach.lerp(spot(0.25, 0.42, 2.15), ease(raise)); pose.right = { at: to, w: Math.min(1, w * 1.4) }; }
+      if (land !== undefined && p.result === 'incomplete' && v < 3.5) {
+        // Both hands to the head for a pass that was not caught.
+        const w = bump(t, land + 0.35, land + 0.75, land + 1.9); if (id === catcher && w > 0) { pose.right = { at: spot(0.06, 0.15, 1.88), w }; pose.left = { at: spot(0.06, -0.15, 1.88), w }; pose.bend = -0.12 * w; }
       }
-      a.fig.pose(pose);
-      a.fig.flags[0].visible = !(pulled && id === runner && p.pullerId);
+      // A defender close to the passer goes up with a hand to get in the way of the throw.
+      const qb = !offence && m.throw !== undefined && t > snap + 0.6 && t < m.throw + 0.35 ? this.actors.find((q) => q.p.id === p.passerId) : undefined, qs = qb && at(qb.shown, t, 9);
+      if (qs) { const w = clamp((3.4 - Math.hypot(qs.x - s.x, qs.y - s.y)) / 1.4) * bump(t, m.throw! - 0.5, m.throw! - 0.05, m.throw! + 0.35); if (w > 0) { pose.right = { at: spot(0.35, 0.16, 2.45), w }; pose.hop = 0.18 * w; } }
+      for (const d of this.duels) {
+        const other = d.by === id ? d.on : d.on === id ? d.by : null; if (!other || t < d.t - 0.6 || t > d.t + 2.6) continue;
+        const k = this.actors.findIndex((q) => q.p.id === other), e = at(this.actors[k].shown, d.kind === 'pull' ? Math.min(t, d.t) : t, 1), o = this.aside(k, t); if (!e) continue;
+        const them = this.at(e.x + o.x, e.y + o.y), to = them.clone().sub(here), right = Math.sign(to.dot(side)) || 1;
+        if (d.by === id) {
+          // A long low step and both hands at the hip. One comes away with the flag, or both close on air and the defender stumbles on.
+          const go = bump(t, d.t - 0.5, d.t - 0.04, d.t + (d.kind === 'pull' ? 0.35 : 0.55)), hip = them.clone().setY(0.98).addScaledVector(to.setY(0).normalize(), -0.17);
+          pose.lunge = go * 0.8; pose.bend = 0.6 * go; pose.crouch = Math.max(pose.crouch, 0.5 * go);
+          if (d.kind === 'past') {
+            const miss = clamp((t - d.t) / 0.3), trip = bump(t, d.t + 0.1, d.t + 0.5, d.t + 1.2), air = spot(0.75, 0.25, 0.75);
+            pose.right = { at: hip.clone().lerp(air, ease(miss)), w: go }; pose.left = { at: hip.clone().lerp(spot(0.7, -0.2, 0.85), ease(miss)), w: go * 0.7 }; pose.bend = Math.max(0.6 * go, 0.5 * trip); pose.sway = -right * 0.16 * trip;
+          } else {
+            const up = clamp((t - d.t - 0.08) / 0.45), down = clamp((t - d.t - 1.35) / 0.35), show = clamp((t - d.t + 0.4) / 0.32) * (1 - down);
+            pose.right = { at: hip.lerp(spot(0.22, 0.4, 2.2), ease(up)), w: show }; if (t < d.t) pose.left = { at: them.clone().setY(1.0), w: go * 0.5 };
+          }
+        } else {
+          // The runner takes the hips away from the hand. After the flag is gone, they pull up and look round for it.
+          const dodge = bump(t, d.t - 0.4, d.t - 0.02, d.t + 0.4); pose.sway = (pose.sway ?? 0) + right * (d.kind === 'past' ? 0.34 : 0.16) * dodge; pose.twist = (pose.twist ?? 0) + right * (d.kind === 'past' ? 0.5 : 0.25) * dodge; if (d.kind === 'past') { pose.hop = 0.12 * dodge; pose.crouch = Math.max(pose.crouch, 0.35 * dodge); }
+          if (d.kind === 'pull') { const w = bump(t, d.t + 0.15, d.t + 0.6, d.t + 1.6); pose.look = mix(pose.look, -right * 1.1, w); pose.bend = 0.12 * w; pose.left = { at: spot(0.12, right * 0.3 || 0.3, 0.98), w: w * 0.7 }; }
+        }
+      }
+      if (scored !== null && id === this.runner() && t > scored + 0.25) { const w = clamp((t - scored - 0.25) / 0.35); pose.left = { at: spot(0.1, -0.42, 2.35), w }; pose.right = { at: spot(0.1, 0.42, 2.35), w }; pose.hop = 0.22 * w * Math.abs(Math.sin((t - scored) * 6)) * (v < 3 ? 1 : 0.3); }
+      a.fig.pose(pose); if (pull && id === pull.by) grabbed = a.fig.hand(1);
+      a.fig.flags.forEach((q, k) => { q.visible = !(pulled && id === runner && k === (pull!.side > 0 ? 0 : 1)); });
       if (has) { held = a.fig.hand(1).addScaledVector(fwd, 0.05); aim = id === p.passerId && m.throw !== undefined ? fwd.clone().setY(0.25) : fwd.clone().setY(0.7); }
     }
     this.placeBall(ball, held ?? ballPos, aim, t);
-    this.prize(pulled && !!p.pullerId);
+    this.prize(pulled ? grabbed : null);
   }
 
-  /** The pulled flag, shown in the defender's hand. */
-  private prize(on: boolean) {
-    const a = this.actors.find((q) => q.p.id === this.info.play.pullerId), m = this.info.play.moments; let f = this.group.getObjectByName('prize') as T.Mesh | undefined;
-    if (!on || !a || this.t > m.pull! + 1.1) { if (f) f.visible = false; return; }
-    if (!f) { f = new T.Mesh(new T.PlaneGeometry(0.08, 0.42).translate(0, -0.21, 0), new T.MeshStandardMaterial({ color: 0xffd21a, side: T.DoubleSide, roughness: 0.6 })); f.name = 'prize'; f.castShadow = true; this.group.add(f); }
-    f.visible = true; f.position.copy(a.fig.hand(1)); f.rotation.set(0, Math.atan2(this.cam.position.x - f.position.x, this.cam.position.z - f.position.z), 0.25 * Math.sin(this.t * 9));
+  /** The pulled flag: held up in the defender's hand, then dropped, and left lying where the play is over. */
+  private prize(hand: T.Vector3 | null) {
+    const pull = this.info.play.moments.pull; let f = this.group.getObjectByName('prize') as T.Mesh | undefined; if (!hand || pull === undefined) { if (f) f.visible = false; return; }
+    if (!f) { f = new T.Mesh(new T.PlaneGeometry(0.1, 0.5, 1, 6).translate(0, -0.25, 0), new T.MeshStandardMaterial({ color: 0xffd21a, side: T.DoubleSide, roughness: 0.6, emissive: 0x6b5200 })); f.name = 'prize'; f.castShadow = true; this.group.add(f); }
+    const s = this.t - pull, drop = clamp((s - 1.35) / 0.5); f.visible = true; f.position.copy(hand); if (drop > 0) f.position.y = mix(hand.y, 0.05, drop * drop);
+    f.rotation.set((drop * Math.PI) / 2, Math.atan2(this.cam.position.x - f.position.x, this.cam.position.z - f.position.z) * (1 - drop), 0.35 * Math.sin(s * 11) * Math.exp(-s * 1.2)); f.scale.setScalar(1.25);
   }
 
   private placeBall(ball: Ball | null, pos: T.Vector3 | null, aim: T.Vector3 | null, t: number) {
@@ -353,7 +430,7 @@ export class Scene3D {
   private slow = 0; private drawn = 0;
   private keepUp() {
     const now = performance.now(), gap = now - this.drawn; this.drawn = now; if (gap > 250 || this.gl.getPixelRatio() <= 1) return;
-    this.slow = gap > 30 ? this.slow + 1 : Math.max(0, this.slow - 1); if (this.slow > 24) { this.slow = 0; this.gl.setPixelRatio(Math.max(1, this.gl.getPixelRatio() - 0.5)); }
+    this.slow = gap > 30 ? this.slow + 1 : Math.max(0, this.slow - 1); if (this.slow > 24) { this.slow = 0; this.sharp = Math.max(1, this.gl.getPixelRatio() - 0.5); this.gl.setPixelRatio(sharpness(this.W, this.H, Math.min(this.sharp, devicePixelRatio))); }
   }
 
   private draw() {
@@ -392,6 +469,11 @@ export class Scene3D {
     }
     this.mine.children.forEach((o) => { ((o as T.Mesh).material as T.ShaderMaterial).uniforms.uT.value = this.board ? 1e9 : t; });
     if (this.flight) { this.flight.mat.uniforms.uT.value = t; const m = this.marks(), land = m.catch ?? m.throw! + 0.9, on = t > m.throw! - 0.02 && t < land + (this.mode === 'follow' || this.mode === 'eyes' ? 0 : 0.8); this.flight.mesh.visible = on; const l = this.air.getObjectByName('landing'); if (l) l.visible = on && t < land; }
+    for (const s of this.signs) {
+      const k = (t - s.t) / s.long, who = this.mode === 'eyes' && s.id === this.follow ? s.other : s.id, a = who ? this.actors.find((q) => q.p.id === who) : undefined, on = k >= 0 && k < 1 && (a ? a.fig.root.visible : !s.id); s.label.visible = s.ring.visible = on; if (!on) continue;
+      const w = a ? a.fig.root.position : this.spot(s.at!), fade = clamp((1 - k) * 4), go = clamp((t - s.t) / 0.7); s.label.position.set(w.x, a ? 2.1 : 0.5, w.z); s.label.material.opacity = fade;
+      s.ring.position.set(w.x, 0.035, w.z); s.ring.scale.setScalar(1 + 1.6 * ease(go)); s.ring.material.opacity = 0.95 * (1 - go);
+    }
     this.arrange();
     this.gl.render(this.scene, cam); this.onFrame?.(this.gl.domElement);
   }
@@ -406,6 +488,7 @@ export class Scene3D {
       s.center.y = (this.mode === 'above' ? 0.5 : 0) - up / h; done.push({ x, y, w });
     };
     this.actors.filter((a) => a.plate.visible).sort((a, b) => a.fig.root.position.distanceToSquared(cam.position) - b.fig.root.position.distanceToSquared(cam.position)).forEach((a) => place(a.plate, tall));
+    this.signs.filter((q) => q.label.visible).forEach((q) => place(q.label, tall * 1.3 * (1 + 0.25 * bump(this.t, q.t - 0.05, q.t + 0.1, q.t + 0.3))));
   }
 
   /** The player nearest to a point on the screen, measured from feet to number plate. */
@@ -459,13 +542,13 @@ export class Scene3D {
     el.addEventListener('wheel', (e) => { if (this.mode !== 'roam') return; e.preventDefault(); this.cam.position.addScaledVector(this.cam.getWorldDirection(V()), -e.deltaY * 0.012); this.dirty = true; }, { passive: false });
   }
 
-  private resize() { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; this.W = w; this.H = h; this.gl.setSize(w, h, false); this.cam.aspect = w / h; if (this.mode === 'free') this.cam.fov = this.fov(42); this.cam.updateProjectionMatrix(); this.dirty = true; }
+  private resize() { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; this.W = w; this.H = h; this.gl.setPixelRatio(sharpness(w, h, Math.min(this.sharp, devicePixelRatio))); this.gl.setSize(w, h, false); this.cam.aspect = w / h; if (this.mode === 'free') this.cam.fov = this.fov(42); this.cam.updateProjectionMatrix(); this.dirty = true; }
   private clear() {
-    this.actors.forEach((a) => a.fig.dispose()); this.actors = []; this.gaps = []; this.flight = null; this.version = null; this.board = null; this.drag = null; this.empty(this.air); this.empty(this.mine);
+    this.actors.forEach((a) => a.fig.dispose()); this.actors = []; this.gaps = []; this.signs = []; this.duels = []; this.flight = null; this.version = null; this.board = null; this.drag = null; this.empty(this.air); this.empty(this.mine);
     this.group.traverse((o) => { const m = o as T.Mesh; if (!m.geometry || m.geometry.getAttribute('color')) return; m.geometry.dispose(); const k = m.material as T.MeshBasicMaterial; k.map?.dispose?.(); k.dispose?.(); }); this.group.clear();
     this.plates.forEach((l) => l.tex.dispose()); this.plates.clear();
   }
-  dispose() { this.gone = true; cancelAnimationFrame(this.raf); this.clear(); this.ro.disconnect(); this.orbit.dispose(); this.gl.dispose(); this.gl.domElement.remove(); }
+  dispose() { this.gone = true; cancelAnimationFrame(this.raf); this.clear(); this.ro.disconnect(); this.sight?.disconnect(); this.orbit.dispose(); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove(); }
 }
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;

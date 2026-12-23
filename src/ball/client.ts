@@ -1,4 +1,5 @@
 // Shares the search for the ball out over a few workers. Each takes a second or so of pictures at a time.
+import { care, mayUseCard, REST, strike } from '../core/care';
 import type { Gray } from '../core/camera';
 import type { Seen } from './finder';
 import type { BallAsk, BallReply } from './worker';
@@ -14,7 +15,7 @@ class Eye {
   constructor(private onFail: (e: Error) => void, private onTook: (ms: number) => void) {
     this.w.onerror = (e) => this.onFail(new Error(e.message || 'could not start'));
     this.w.onmessage = ({ data }: MessageEvent<BallReply>) => {
-      if (data.type === 'ready') this.up?.(data); else if (data.type === 'took') { this.onTook(data.ms); this.took.shift()?.(); } else if (data.type === 'spots') { this.spots.get(data.run)?.(data.looks); this.spots.delete(data.run); } else this.onFail(new Error(data.message));
+      if (data.type === 'ready') { if (data.upset) strike(); this.up?.(data); } else if (data.type === 'took') { this.onTook(data.ms); this.took.shift()?.(); } else if (data.type === 'spots') { this.spots.get(data.run)?.(data.looks); this.spots.delete(data.run); } else this.onFail(new Error(data.message));
     };
   }
   load(q: Extract<BallAsk, { type: 'load' }>) { return new Promise<Extract<BallReply, { type: 'ready' }>>((ok) => { this.up = ok; this.w.postMessage(q); }); }
@@ -31,10 +32,10 @@ const PATIENCE = 120000;
 export class BallEye {
   readonly log: BallLog = { engine: 'none', workers: 0, ms: 0, pictures: 0, maths: 0, note: '' };
   private eyes: Eye[] = []; private dead = false; private turn = 0; private run = 0; private n = 0; private held: Shot[] = []; private parts: Promise<Seen[]>[] = []; private wake: (() => void)[] = [];
-  private fail = (e: Error) => { if (this.dead) return; this.log.note += `${this.log.note && '; '}stopped: ${e.message}`; this.close(); };
+  private fail = (e: Error) => { if (this.dead) return; if (this.log.engine === 'gpu') strike(); this.log.note += `${this.log.note && '; '}stopped: ${e.message}`; this.close(); };
   /** `most` is how many workers may help. Null when the ball cannot be looked for on this computer. */
   static async open(size: [number, number], card: boolean, most: number, /** Gets it before it is ready, so it can be closed while it loads. */ early?: (b: BallEye) => void): Promise<BallEye> {
-    const b = new BallEye(); early?.(b); const slow = setTimeout(() => b.fail(new Error('it took too long to start')), PATIENCE),  took = (ms: number) => { b.log.maths += ms; b.log.pictures++; }, ask = (gpu: boolean) => ({ type: 'load' as const, url: new URL(netUrl, location.href).href, size, card: gpu }), gone = new Promise<null>((ok) => { b.wake.push(() => ok(null)); });
+    const b = new BallEye(); early?.(b); const slow = setTimeout(() => b.fail(new Error('it took too long to start')), PATIENCE),  took = (ms: number) => { b.log.maths += ms; b.log.pictures++; }, ask = (gpu: boolean) => ({ type: 'load' as const, url: new URL(netUrl, location.href).href, size, card: gpu && mayUseCard(), rest: REST[care()] }), gone = new Promise<null>((ok) => { b.wake.push(() => ok(null)); });
     const first = new Eye(b.fail, took); b.eyes.push(first); const r = await Promise.race([first.load(ask(card)), gone]); clearTimeout(slow); if (!r || b.dead) return b;
     b.log.engine = r.engine; b.log.ms = r.ms; b.log.note = r.note;
     // Without a graphics card the first one already uses the cores there are.

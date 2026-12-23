@@ -83,7 +83,7 @@ export function teamFocus(proj: Project, infos: PlayInfo[]): Focus[] {
   if (tight.length >= 3) add(0.8, tight.length, 'Spread out more', `Receivers averaged under 5 yards from their nearest teammate on ${tight.length} passes, so one defender could cover two.`, tight.slice(0, 5).map((i) => i.play), DRILLS.spacing);
   const habit = tendencies(proj, infos, 'us').filter((t) => t.share >= 0.7)[0];
   if (habit) add(0.7, habit.n, 'Be harder to predict', `${habit.text} ${Math.round(habit.share * 100)}% of the time (${habit.n} plays).`, habit.plays.slice(0, 5), DRILLS.script);
-  const def = infos.filter((i) => i.play.offense === 'them'), misses = def.reduce((n, i) => n + (i.play.missedPullIds?.length ?? 0), 0), pulls = def.filter((i) => i.play.pullerId).length;
+  const def = infos.filter((i) => i.play.offense === 'them'), misses = def.reduce((n, i) => n + (i.play.missedPullIds?.length ?? 0), 0), pulls = def.filter((i) => i.play.pullerId && i.play.result !== 'interception').length;
   if (misses >= 3 && misses / (misses + pulls) > 0.25) add(0.95, misses + pulls, 'Team flag pulling', `${misses} missed pulls against ${pulls} made.`, def.filter((i) => i.play.missedPullIds?.length).map((i) => i.play), DRILLS.pull);
   const better = s.passes.filter((i) => betterOption(i));
   if (better.length >= 3) add(0.6 + better.length / s.passes.length, s.passes.length, 'Find the open player', `A teammate had clearly more room than the target on ${better.length} of ${s.passes.length} passes.`, better.slice(0, 5).map((i) => i.play), DRILLS.scan);

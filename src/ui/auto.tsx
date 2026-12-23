@@ -4,6 +4,7 @@ import { AutoRun, toPlay, type Skipped, type Step } from '../auto/run';
 import type { Made } from '../auto/make';
 import { viewMap } from '../core/view';
 import { byHand, sameBall, takeIn } from '../core/again';
+import { care, failures, type Care } from '../core/care';
 import type { Doubt, Game, Play, Project, Side } from '../core/types';
 import { crowd, noBall, lines, type RunLog } from '../auto/log';
 import { clock, download } from './bits';
@@ -81,6 +82,13 @@ function Report({ log }: { log: RunLog }) {
   return <details style="margin-top:6px"><summary>Speed report</summary><table class="small" style="margin:6px 0"><tbody>{lines(log).map(([k, v]) => <tr key={k}><td class="muted" style="white-space:nowrap;vertical-align:top">{k}</td><td>{v}</td></tr>)}</tbody></table>
     <div class="row"><button class="btn sm" onClick={() => download('speed-report.json', JSON.stringify(log), 'application/json')}>Download the report</button><span class="small muted">Times, computer type and counts only. No video, pictures or names. It is only shared if you send it.</span></div></details>;
 }
+/** How hard the graphics card may work. It counts from the next search on. */
+function CardLoad() {
+  const [v, set] = useState(care());
+  return <details class="small"><summary>Graphics card: {{ normal: 'normal', gentle: 'gentle', off: 'not used' }[v]}</summary><div class="stack" style="gap:6px;margin-top:6px">
+    {([['normal', 'Normal', 'One piece of work at a time, with a rest after each. At most 80 % of the time.'], ['gentle', 'Gentle', 'Working at most half of the time, so it stays cooler and quieter. It takes longer.'], ['off', 'Do not use it for the search', 'The processor does the work. Much slower, and the ball may be left out.']] as [Care, string, string][]).map(([k, name, what]) => <label key={k} class="check"><input type="radio" name="card" checked={v === k} onChange={() => set(care(k))} /><span><b>{name}.</b> {what}</span></label>)}
+    <span class="muted">The app takes longer rests when the card slows down, leaves it alone after two failures, and lets go of it when the search is done. A web page cannot read the temperature; the card watches that itself.{failures() > 1 ? ' It failed twice today, so the processor is used until you reload the page.' : ''}</span></div></details>;
+}
 const left = (s?: number) => (s === undefined ? '' : s < 90 ? `About ${Math.max(5, Math.ceil(s / 5) * 5)} seconds left` : `About ${Math.ceil(s / 60)} minutes left`);
 export function AutoBar({ proj, game, source }: { proj: Project; game: Game; source: Source }) {
   const job = useJob(game.id), own = proj.plays.filter((p) => p.gameId === game.id && byHand(p)).length, plays = proj.plays.filter((p) => p.gameId === game.id && p.auto).sort((a, b) => a.start - b.start), s = job?.step, first = plays[0];
@@ -97,6 +105,7 @@ export function AutoBar({ proj, game, source }: { proj: Project; game: Game; sou
             : <><b>No plays could be built from this video.</b> It works best filmed from the side with all the players in the picture. You can cut plays by hand under the video.</>}
             {job.done.skipped.length > 0 && <details style="margin-top:6px"><summary>{job.done.skipped.length} other {job.done.skipped.length === 1 ? 'stretch was' : 'stretches were'} looked at and left out</summary><p class="small muted">If one of these is a real play, mark its start and end yourself, then press "Do it all for me" under Players.</p>{job.done.skipped.map((p) => <div key={p.start}><button class="link num" onClick={() => { source.pause(); void source.seek(p.start); }}>{clock(p.start)}</button> {WHY[p.why]}</div>)}</details>}{job.done.made > 0 && job.log && noBall(job.log) && <p class="small"><b>The ball could not be looked for all the way.</b> {/too long without/.test(job.log.ball!.note) ? 'It needs a graphics card, and none could be used here.' : /by jumping/.test(job.log.ball!.note) ? 'This video can only be read by jumping about in it, which is too slow for that.' : 'Something went wrong in the app.'} Without it, the replays show who probably had the ball, and throws have to be marked by hand. The speed report below says what happened.</p>}{job.log && <Report log={job.log} />}</div>
             : !game.searched && !plays.length ? <div class="panel stack"><b>The app can find the plays and build the 3D replays by itself.</b><button class="btn go" onClick={() => startAuto(game, source)}>Find plays for me</button></div> : null}
+      {!job?.run && <CardLoad />}
       {!job?.run && plays.length > 0 && <div class="row"><button class="btn sm" data-tour="again" onClick={() => { if (confirm(`Go through the whole video again?\n\nNew replays take the place of the old ones.${own ? ` The ${own} ${own === 1 ? 'play' : 'plays'} you tagged, named or marked yourself will stay as ${own === 1 ? 'it is' : 'they are'}.` : ''}`)) void startAuto(game, source, undefined, true); }}><Icon n="repeat" s={16} />Go through the video again</button><span class="small muted">Useful after the app has been improved.</span></div>}
       {ask && <div class="panel stack"><b>Which team is {proj.teamName}?</b><div class="row">{(['us', 'them'] as Side[]).map((k) => <button key={k} class="btn team-pick" onClick={() => { if (k === 'them') swapGame(game.id); edit((p) => { p.games.find((g) => g.id === game.id)!.teamKnown = true; }, false); }} aria-label={k === 'us' ? 'First team' : 'Second team'}>{game.faces?.[k] && <img src={game.faces[k]} alt="" width="60" height="80" />}<i style={{ background: `rgb(${game.shirts![k]?.map(Math.round).join(',')})` }} />These shirts</button>)}</div></div>}
     </>

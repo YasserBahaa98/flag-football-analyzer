@@ -7,7 +7,9 @@ export async function checkBall({ chromium, ok, url }) {
   const b = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
     const p = await b.newPage(); await p.goto(url);
-    const said = await p.evaluate(([w, n]) => new Promise((done) => { const k = new Worker(w, { type: 'module' }); k.onmessage = (e) => done(e.data); k.onerror = (e) => done({ type: 'error', message: e.message }); k.postMessage({ type: 'load', url: n, size: [256, 128], card: true }); setTimeout(() => done({ type: 'error', message: 'no answer' }), 60000); }), [`/assets/${worker}`, `${url}assets/${net}`]);
+    const ask = (more) => p.evaluate(([w, n, more]) => new Promise((done) => { const k = new Worker(w, { type: 'module' }); k.onmessage = (e) => done(e.data); k.onerror = (e) => done({ type: 'error', message: e.message }); k.postMessage({ type: 'load', url: n, size: [256, 128], card: true, rest: 0.25, ...more }); setTimeout(() => done({ type: 'error', message: 'no answer' }), 60000); }), [`/assets/${worker}`, `${url}assets/${net}`, more]), said = await ask({ heavy: 20000 });
     ok('the ball AI finds the ball on the graphics card, the first way', said.type === 'ready' && said.engine === 'gpu' && !said.note.includes('other layout'), JSON.stringify(said));
+    // The imitated card needs far longer than a tenth of a millisecond, so with that limit it has to be left alone. That is no failure of the card.
+    const slow = await ask({ heavy: 0.1 }); ok('a graphics card that is too slow in one go is left alone', slow.type === 'ready' && slow.engine === 'cpu' && slow.note.includes('too slow in one go') && !slow.upset, JSON.stringify(slow));
   } finally { await b.close(); }
 }

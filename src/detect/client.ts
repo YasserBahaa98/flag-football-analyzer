@@ -1,3 +1,4 @@
+import { care, LEAVE, mayUseCard, REST, strike } from '../core/care';
 import { CHECK_H, CHECK_W, cameraShift, MOVED, toGray, type Gray } from '../core/camera';
 import { onField, type FieldMap } from '../core/homography';
 import { colorGap, Tracker, twoTeams, type Det } from '../core/tracker';
@@ -28,26 +29,39 @@ const stopped = () => new DOMException('Stopped', 'AbortError');
 function hire(helper: boolean): Promise<Engine> {
   return new Promise((ok, no) => {
     const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), hand: Hand = { w, busy: 0 }, key = helper ? -1 : 0; let up = false; if (!helper) hands = [hand];
-    const fail = (e: Error) => { waits.delete(key); no(e); if (helper && !up) w.terminate(); else if (hands.includes(hand)) drop(e); };
+    const fail = (e: Error) => { waits.delete(key); no(e); if (helper && !up) w.terminate(); else if (hands.includes(hand)) { if (!helper && /graphics card/.test(e.message)) strike(); drop(e); } };
     waits.set(key, { ok: () => undefined, no });
     w.onerror = (e) => fail(new Error(e.message || 'AI tracking could not start in this browser'));
     w.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
       if (data.type === 'progress') { if (!helper) hears.forEach((h) => h({ stage: 'model', done: data.loaded, total: data.total })); }
-      else if (data.type === 'ready') { const { type, ...e } = data; up = true; waits.delete(key); if (helper) { if (!hands.length) return w.terminate(); hands.push(hand); } ok(e); }
+      else if (data.type === 'ready') { const { type, ...e } = data; up = true; waits.delete(key); if (e.upset) strike(); if (helper) { if (!hands.length) return w.terminate(); hands.push(hand); } ok(e); }
       else if (data.type === 'error' && data.id === undefined) fail(new Error(data.message));
       // An engine that failed once is not used again. The next look starts a new one.
-      else if (data.type === 'error') { careful = true; drop(new Error(data.message)); }
+      else if (data.type === 'error') { careful = true; if (engine?.engine === 'gpu') strike(); drop(new Error(data.message)); }
       else { const q = waits.get(data.id); waits.delete(data.id); q?.ok(data); }
     };
-    w.postMessage({ type: 'load', modelUrls: MODEL_URLS, forceCpu: helper, plain: careful } satisfies WorkerRequest);
+    w.postMessage({ type: 'load', modelUrls: MODEL_URLS, forceCpu: helper || !mayUseCard(), plain: careful, rest: REST[care()] } satisfies WorkerRequest);
   });
+}
+
+/** What the graphics card was allowed to do when the AI was started. */
+let terms: string | null = null;
+let users = 0, leave: ReturnType<typeof setTimeout> | undefined;
+/** Someone is going to use the AI. The answer gives it back: shortly after the last one is done, the AI leaves the graphics card and the memory. */
+export function hold(): () => void {
+  users++; clearTimeout(leave); let given = false;
+  return () => { if (given) return; given = true; if (--users) return; clearTimeout(leave); leave = setTimeout(() => { if (!users && hands.length) drop(stopped()); }, LEAVE); };
 }
 
 /** Loads the AI once; everyone who asks shares it. Stopping while it loads shuts it down, unless someone else is waiting for it too. */
 export async function ready(signal: AbortSignal, onProgress: (p: Progress) => void): Promise<void> {
-  if (signal.aborted) throw stopped(); if (hands.length && engine) return;
+  if (signal.aborted) throw stopped();
+  // The choice may have changed since the AI was started, or the card may have failed elsewhere. Someone else's search is not cut off for that.
+  if (hands.length && engine && users <= 1 && engine.engine === 'gpu' && (terms !== care() || !mayUseCard())) drop(stopped());
+  if (hands.length && engine) return;
   hears.add(onProgress);
   starting ??= (async () => {
+    terms = care();
     const e = await hire(false).catch((e: Error) => { if (careful || e.name === 'AbortError') throw e; careful = true; return hire(false); });
     // The second one uses the file the first one has just stored. Without it, the first one still does all the work.
     if (e.copies > 1) await hire(true).catch(() => { e.copies = 1; }); if (!hands.length) throw stopped();
@@ -121,7 +135,8 @@ export async function suggestTracks(o: {
   source: Source; play: Play; map: FieldMap | null; field: Field; shirts: Shirts; signal: AbortSignal; onProgress: (p: Progress) => void;
 }): Promise<{ tracks: Track[]; seen: number; dropped: number; msPerFrame: number }> {
   const { source: s, play, map } = o;
-  s.pause();
+  s.pause(); const free = hold();
+  try {
   const back = s.time; await ready(o.signal, o.onProgress);
   const hz = engine?.engine === 'gpu' ? 12 : 8, n = Math.max(2, Math.ceil((play.end - play.start) * hz));
   const crop = fieldCrop(map, o.field), [vw, vh] = s.size();
@@ -160,4 +175,5 @@ export async function suggestTracks(o: {
     points: k.points.map((p) => ({ t: p.t, x: p.x, y: p.y, by: 'ai' as const })),
   }));
   return { tracks, seen: raw.length, dropped: raw.length - keep.length, msPerFrame };
+  } finally { free(); }
 }

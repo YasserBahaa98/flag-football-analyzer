@@ -44,7 +44,7 @@ export function followPeople(frames: { pose: Pose; seen: Seen[] }[], height: num
     done.push(...live.filter((l) => t - l.last > KEEP)); live = live.filter((l) => t - l.last <= KEEP);
   }
   const whole = (l: Path[]) => l.map(tidyPath).flatMap(cutJumps);
-  return whole(join(whole([...done, ...live].map((p) => feet(p, frames, height, aspect))).flatMap(cutShirts))).map((p) => fill(ownColor(p), frames, height, aspect));
+  return whole(join(whole([...done, ...live].map((p) => landed(feet(p, frames, height, aspect), frames, height, aspect))).flatMap(cutShirts))).map((p) => fill(ownColor(p), frames, height, aspect));
 }
 
 /** A box is cut short when someone stands in front, and too tall when it holds two people. Then the feet are looked for one usual height below the head, if that fits the steps before and after better. */
@@ -54,6 +54,28 @@ function feet(p: Path, frames: { pose: Pose }[], height: number, aspect: number)
     const img = { x: q.img.x, y: q.img.y - q.h + h }, pose = frames.find((f) => f.pose.t === q.t)!.pose, g = toGround(img, pose, height, aspect); if (!g) return q;
     const mid = { x: middle(near.map((o) => o.g.x)), y: middle(near.map((o) => o.g.y)) }; return Math.hypot(g.x - mid.x, g.y - mid.y) < Math.hypot(q.g.x - mid.x, q.g.y - mid.y) ? { ...q, img, g } : q;
   }) };
+}
+/** Nobody speeds up, stops and comes back harder than this, in yards a second, every second. */
+const HARD = 14;
+/**
+ * With both feet in the air somebody seems to shoot away from the camera and back: at 35 yards, half a yard off the ground looks
+ * like three yards further away. Legs cannot do that, so it is a leap for the ball, and the ground below them is used instead.
+ * Only looked at where the path would otherwise be cut in two: everywhere else this would bend ordinary running.
+ */
+export function landed(p: Path, frames: { pose: Pose }[], height: number, aspect: number): Path {
+  const parts = cutJumps(tidyPath(p)); if (parts.length < 2) return p; const cuts = parts.slice(1).map((q) => q.pts[0].t);
+  let pts = p.pts; const far = (q: { g: Pt }) => Math.hypot(q.g.x, q.g.y);
+  for (let round = 0; round < 4; round++) {
+    let best = { h: 0, i: 0, j: 0 };
+    for (let i = 0; i < pts.length - 4; i++) for (let j = i + 4; j < pts.length && pts[j].t - pts[i].t < 1; j++) {
+      const a = far(pts[i]), b = far(pts[j]), T = pts[j].t - pts[i].t; if (T < 0.24 || !cuts.some((t) => t > pts[i].t && t <= pts[j].t + 1e-6) || Math.hypot(pts[i].g.x - pts[j].g.x, pts[i].g.y - pts[j].g.y) > 9 * T + 0.5) continue;
+      let h = 0, up = true; for (let k = i + 1; k < j && up; k++) { const e = far(pts[k]) - a - (b - a) * ((pts[k].t - pts[i].t) / T); up = e > 0; h = Math.max(h, e); }
+      if (up && h > best.h && h > 0.8 + a * 0.012 && (8 * h) / (T * T) > HARD && (h * height) / a < 1.3) best = { h, i, j };
+    }
+    if (!best.h) break; const { i, j } = best, a = pts[i], b = pts[j];
+    pts = pts.map((q, k) => { if (k <= i || k >= j) return q; const u = (q.t - a.t) / (b.t - a.t), g = { x: a.g.x + (b.g.x - a.g.x) * u, y: a.g.y + (b.g.y - a.g.y) * u }, pose = frames.find((f) => f.pose.t === q.t)!.pose, img = toPicture(g, 0, pose, height, aspect); return img ? { ...q, g, img } : q; });
+  }
+  const out = { ...p, pts }; return pts !== p.pts && cutJumps(tidyPath(out)).length < parts.length ? out : p;
 }
 /** Short disappearances are bridged from one sighting to the next, leaving and arriving at about the speed the person had. These places are marked as not seen. */
 export function fill(p: Path, frames: { pose: Pose }[], height: number, aspect: number): Path {

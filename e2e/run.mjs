@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 const { chromium } = createRequire(import.meta.url)('playwright');
+import { checkCard } from './card.mjs';
 import { checkTour } from './tour.mjs';
 if (!existsSync('e2e/out/play.mp4')) await import('./fixture.mjs');
 
@@ -182,6 +183,7 @@ try {
   const visit = async (pick) => { const c = await known(); await c.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const v = await c.newPage(); let loads = 0; v.on('load', () => loads++); await v.goto('http://localhost:5321/'); if (pick) await v.setInputFiles('input[aria-label="Choose a game video"]', `${OUT}play.mp4`); await v.waitForTimeout(4000); const r = { loads, fast: await v.evaluate(() => crossOriginIsolated), video: await v.locator('.film video.src').count() }; await c.close(); return r; };
   const [still, picked] = await Promise.all([visit(false), visit(true)]); plain.close(); ok('the first visit speeds up the AI, but never loses a chosen video', still.fast && still.loads === 2 && picked.video === 1 && picked.loads === 1, JSON.stringify([still, picked]));
   await checkBall({ chromium, ok, url: 'http://localhost:5320/' });
+  await checkCard({ browser, ok, errors, url: 'http://localhost:5320/' });
   await checkTour({ browser, ok, errors, url: 'http://localhost:5320/', video: `${OUT}play.mp4` });
   ok('no page errors', errors.length === 0, errors.join(' | '));
   ok('nothing was sent to the internet', outside.length === 0, outside.join(' '));

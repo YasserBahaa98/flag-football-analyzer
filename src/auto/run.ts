@@ -2,7 +2,8 @@
 import type { Gray } from '../core/camera';
 import { colorGap } from '../core/tracker';
 import { uid, type Field, type Game, type Play, type Saw, type Side } from '../core/types';
-import { getEngine, lookAt, place, ready, type Crop } from '../detect/client';
+import { care, failures, mayUseCard } from '../core/care';
+import { getEngine, hold, lookAt, place, ready, type Crop } from '../detect/client';
 import type { VideoSource } from '../ui/source';
 import { BallEye, ballSize } from '../ball/client';
 import type { Made, Outcome } from './make';
@@ -37,10 +38,10 @@ export function toPlay(m: Made, game: Game): Play {
   // Shirts seen before in this game say which side is which; otherwise the first team seen is taken as ours until told.
   const c = m.colors, s = game.shirts; let ours = true;
   if (c && s?.us && s.them) ours = colorGap(c.offence, s.us) + colorGap(c.defence, s.them) <= colorGap(c.offence, s.them) + colorGap(c.defence, s.us);
-  const offense: Side = ours ? 'us' : 'them', other: Side = ours ? 'them' : 'us', tracks = m.tracks.map((k) => ({ id: uid(), side: k.offence ? offense : other, color: k.color, points: k.points, passer: k.passer, target: k.target })), saw: Saw | undefined = m.ball && { snap: m.snap, throw: m.ball.throw, catch: m.ball.catch, targetId: tracks.find((k) => k.target)?.id, result: m.ball.result };
+  const offense: Side = ours ? 'us' : 'them', other: Side = ours ? 'them' : 'us', tracks = m.tracks.map((k) => ({ id: uid(), side: k.offence ? offense : other, color: k.color, points: k.points, passer: k.passer, target: k.target, puller: k.puller })), saw: Saw | undefined = m.ball && { snap: m.snap, throw: m.ball.throw, catch: m.ball.catch, targetId: tracks.find((k) => k.target)?.id, result: m.ball.result, ...(m.ball.pull && { pull: m.ball.pull.t, pullerId: tracks.find((k) => k.puller)?.id }) };
   return {
     id: uid(), gameId: game.id, start: m.start, end: m.end, offense, dir: m.dir, moments: { snap: m.snap, ...(saw?.throw !== undefined && { throw: saw.throw }), ...(saw?.catch !== undefined && { catch: saw.catch }) }, ...(saw?.targetId && { targetId: saw.targetId }), ...(saw?.result && { result: saw.result }), losX: m.view.at.x, view: m.view, auto: { doubts: m.doubts, ball: 1, ...(saw && { saw }) },
-    passerId: tracks.find((k) => k.passer)?.id, tracks: tracks.map(({ passer, target, ...k }) => k), drawings: [], comments: [],
+    passerId: tracks.find((k) => k.passer)?.id, tracks: tracks.map(({ passer, target, puller, ...k }) => k), drawings: [], comments: [],
   };
 }
 
@@ -73,20 +74,22 @@ export class AutoRun {
     const have = this.known.get(moment(f.t)); if (have) return have;
     const { signal } = this.stop, go = async () => { await ready(signal, () => undefined); return lookAt(f.ai!.map((b) => b.slice(0)), signal); };
     // If the graphics card gives up in a long game, a new AI takes over from the same picture.
-    const p = go().catch((e) => { if (signal.aborted) throw e; return go().then((r) => { this.log.engine = getEngine(); return r; }); }).then((r) => { w.ai += r.ms; w.looks += r.people.length; return onePerPerson(r.people.flatMap((q, i) => place(this.crops[i], q))); }); p.catch(() => undefined); this.known.set(moment(f.t), p); return p;
+    // After the second time the card is left alone, and the processor does the rest.
+    const again = (n: number) => (e: unknown): ReturnType<typeof go> => { if (signal.aborted || !n) throw e; return go().then((r) => { this.log.engine = getEngine(); return r; }).catch(again(n - 1)); };
+    const p = go().catch(again(3)).then((r) => { w.ai += r.ms; w.looks += r.people.length; return onePerPerson(r.people.flatMap((q, i) => place(this.crops[i], q))); }); p.catch(() => undefined); this.known.set(moment(f.t), p); return p;
   }
   private took(f: Frame, w: Work) { w.pictures++; w.wait += f.wait; w.draw += f.draw; }
 
   /** Works through the video. With `only`, it skips the search and does just that stretch. */
   async run(only?: Window): Promise<{ made: number; skipped: Skipped[] }> {
-    const { source: s, onStep } = this.o, { signal } = this.stop, { log } = this; s.pause();
+    const { source: s, onStep } = this.o, { signal } = this.stop, { log } = this, free = hold(); s.pause();
     try {
       onStep({ stage: 'model', done: 0, total: 0 }); await ready(signal, (p) => onStep({ stage: 'model', done: p.done, total: p.total })); log.engine = getEngine(); const gpu = log.engine?.engine === 'gpu', crew = this.crew = new Crew(crewSize(navigator.hardwareConcurrency, gpu), (e) => this.shut(e)); this.busy = gpu ? 4 + crew.size * 2 : 4; log.helpers = crew.size; log.ready = performance.now() - log.began;
       const size = (h: number): [number, number] => [Math.round((h * s.aspect) / 2) * 2, h], shape: Shape = { small: size(270), big: size(540), ai: 512, crops: this.crops, ball: ballSize(s.aspect) };
       this.reader = await openReader(s, shape, signal); log.reader = this.reader.how;
       const windows = only ? [only] : pad(findPlays(await this.search(shape)), s.duration); log.windows = windows;
       const out = await this.build(windows, shape, !!only); log.total = performance.now() - log.began; return out;
-    } finally { this.shut(new DOMException('Stopped', 'AbortError')); if (import.meta.env.VITE_TRACE) console.log('trace', JSON.stringify(log)); }
+    } finally { free(); log.card = { care: care(), failures: failures() }; this.shut(new DOMException('Stopped', 'AbortError')); if (import.meta.env.VITE_TRACE) console.log('trace', JSON.stringify(log)); }
   }
 
   /** A quick look twice a second (once on slow computers) to see when many people run at the same moment. */
@@ -114,7 +117,7 @@ export class AutoRun {
   /** Starts the ball AI and says which pictures it wants from a stretch: all of them, up to thirty a second. */
   private async openBall(windows: Window[], shape: Shape, gpu: boolean): Promise<(p: Window) => number[]> {
     const beat = this.reader?.beat, none = () => []; if (!beat || !(beat.rate > 10)) { this.log.ball = { engine: 'none', workers: 0, ms: 0, pictures: 0, maths: 0, note: 'the video is read by jumping' }; return none; }
-    const ball = this.ball = await BallEye.open(shape.ball, gpu, Math.max(1, Math.min(4, navigator.hardwareConcurrency >> 2)), (b) => { this.ball = b; }); this.log.ball = ball.log; if (this.stop.signal.aborted) throw new DOMException('Stopped', 'AbortError');
+    const ball = this.ball = await BallEye.open(shape.ball, gpu && mayUseCard(), Math.max(1, Math.min(3, navigator.hardwareConcurrency >> 2)), (b) => { this.ball = b; }); this.log.ball = ball.log; if (this.stop.signal.aborted) throw new DOMException('Stopped', 'AbortError');
     const step = Math.max(1, Math.round(beat.rate / 30)) / beat.rate, many = windows.reduce((a, p) => a + (p.end - p.start) / step, 0);
     if (!ball.works) return none; if (ball.log.engine === 'cpu' && ball.log.ms * many > LONGEST) { ball.log.note += '; stopped: it would take too long without a graphics card'; ball.log.engine = 'none'; ball.close(); return none; }
     // A little after each picture is due, so rounding never fetches the one before.

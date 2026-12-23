@@ -10,7 +10,7 @@ export type Box = { x: number; top: number; low: number; half: number };
 export type Look = { t: number; pose: Pose; spots: Spot[]; boxes: Box[] };
 /** One spot of a flight, seen as a direction from the camera that does not turn with it. */
 export type Dot = { t: number; img: Pt; a: number; e: number; s: number; free: boolean };
-export type Flight = { from: number; to: number; dots: Dot[]; score: number; /** Radians a second. */ speed: number };
+export type Flight = { from: number; to: number; dots: Dot[]; score: number; /** Radians a second. */ speed: number; /** Set when it was seen in two halves. */ halves?: [Flight, Flight] };
 
 /** A look keeps the camera's turn out of it: left-right and up-down angles on the ground's own level. */
 export function aim(p: Pt, pose: Pose, aspect: number): { a: number; e: number } {
