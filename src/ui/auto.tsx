@@ -109,7 +109,7 @@ export const DOUBT: Record<Doubt, string> = {
   teams: 'Who is on which team. The shirts looked alike, so players were split by where they lined up.',
   way: 'Which way the offence was going. Change it with the arrows below if it is wrong.',
   yards: 'Where on the pitch it was. The painted lines did not show it all, so the place is worked out from the other plays and from where everyone fits on the pitch. Without any lines, distances can be off too.',
-  ball: 'The ball. No throw was seen, so it stays with the passer. If there was a pass or a run, put it right in the replay under The ball.',
+  ball: 'The ball. No throw was seen, or it is not certain that it was read right. Check it in the replay under The ball.',
   people: 'Players. Someone may be missing, or somebody who is not playing, such as a referee, may be counted.',
 };
 /** How the app knows where on the pitch a play was. */

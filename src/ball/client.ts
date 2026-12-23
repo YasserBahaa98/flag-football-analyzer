@@ -25,19 +25,21 @@ class Eye {
 type Shot = { t: number; px: ArrayBuffer; small: Gray };
 const copy = (s: Shot): Shot => ({ t: s.t, px: s.px.slice(0), small: { ...s.small, d: s.small.d.slice() } });
 
+/** A start that takes longer than this, in milliseconds, is given up, and the replays are made without the ball. */
+const PATIENCE = 120000;
 /** Looks for the ball. If anything goes wrong it falls silent: replays are then made without it, as before. */
 export class BallEye {
   readonly log: BallLog = { engine: 'none', workers: 0, ms: 0, pictures: 0, maths: 0, note: '' };
   private eyes: Eye[] = []; private dead = false; private turn = 0; private run = 0; private n = 0; private held: Shot[] = []; private parts: Promise<Seen[]>[] = []; private wake: (() => void)[] = [];
   private fail = (e: Error) => { if (this.dead) return; this.log.note += `${this.log.note && '; '}stopped: ${e.message}`; this.close(); };
   /** `most` is how many workers may help. Null when the ball cannot be looked for on this computer. */
-  static async open(size: [number, number], card: boolean, most: number): Promise<BallEye> {
-    const b = new BallEye(), took = (ms: number) => { b.log.maths += ms; b.log.pictures++; }, ask = (gpu: boolean) => ({ type: 'load' as const, url: new URL(netUrl, location.href).href, size, card: gpu }), gone = new Promise<null>((ok) => { b.wake.push(() => ok(null)); });
-    const first = new Eye(b.fail, took); b.eyes.push(first); const r = await Promise.race([first.load(ask(card)), gone]); if (!r || b.dead) return b;
+  static async open(size: [number, number], card: boolean, most: number, /** Gets it before it is ready, so it can be closed while it loads. */ early?: (b: BallEye) => void): Promise<BallEye> {
+    const b = new BallEye(); early?.(b); const slow = setTimeout(() => b.fail(new Error('it took too long to start')), PATIENCE),  took = (ms: number) => { b.log.maths += ms; b.log.pictures++; }, ask = (gpu: boolean) => ({ type: 'load' as const, url: new URL(netUrl, location.href).href, size, card: gpu }), gone = new Promise<null>((ok) => { b.wake.push(() => ok(null)); });
+    const first = new Eye(b.fail, took); b.eyes.push(first); const r = await Promise.race([first.load(ask(card)), gone]); clearTimeout(slow); if (!r || b.dead) return b;
     b.log.engine = r.engine; b.log.ms = r.ms; b.log.note = r.note;
     // Without a graphics card the first one already uses the cores there are.
     if (r.engine === 'gpu') for (let i = 1; i < most && !b.dead; i++) {
-      let up = false, off!: () => void; const no = new Promise<null>((ok) => { off = () => ok(null); }), e = new Eye((x) => (up ? b.fail(x) : off()), took), q = await Promise.race([e.load(ask(true)), no, gone]);
+      let up = false, off!: () => void; const no = new Promise<null>((ok) => { off = () => ok(null); }), late = setTimeout(() => off(), PATIENCE / 4), e = new Eye((x) => (up ? b.fail(x) : off()), took), q = await Promise.race([e.load(ask(true)), no, gone]); clearTimeout(late);
       if (q?.engine !== 'gpu' || b.dead) { e.close(); break; } up = true; b.eyes.push(e);
     }
     b.log.workers = b.eyes.length; return b;

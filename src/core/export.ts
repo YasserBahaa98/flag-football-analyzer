@@ -1,3 +1,4 @@
+import { unchecked } from './again';
 import { playInfo, playerStats, teamStats, tendencies, type PlayInfo } from './analyze';
 import { playerFocus, teamFocus } from './coach';
 import type { Project } from './types';
@@ -17,7 +18,7 @@ export function playsCsv(proj: Project, infos: PlayInfo[]) {
     ['Game', 'Play', 'Offence', 'Down', 'To go', 'Formation', 'Play call', 'Defence look', 'Result', 'Touchdown', 'Yards gained', 'Success', 'Passer', 'Target or carrier', 'Flag pull', 'Seconds to throw', 'Throw depth (yd, estimated)', 'Yards after catch (estimated)'],
     ...infos.map((i, n) => {
       const p = i.play, g = proj.games.find((q) => q.id === p.gameId);
-      return [g?.name, n + 1, p.offense === 'us' ? proj.teamName : g?.opponent || 'Opponent', p.down, p.toGo, p.formation, p.call, p.look, p.result && RESULTS[p.result], p.touchdown ? 'Yes' : '', i.gain, i.success === undefined ? '' : i.success ? 'Yes' : 'No',
+      return [g?.name, n + 1, p.offense === 'us' ? proj.teamName : g?.opponent || 'Opponent', p.down, p.toGo, p.formation, p.call, p.look, p.result && `${RESULTS[p.result]}${unchecked(p) ? ' (read by the app, not checked)' : ''}`, p.touchdown ? 'Yes' : '', i.gain, i.success === undefined ? '' : i.success ? 'Yes' : 'No',
         name(p.passerId), name(p.targetId), name(p.pullerId), r1(i.timeToThrow), r1(i.throwAt?.depth), r1(i.yac)];
     }),
   ]);
@@ -59,7 +60,7 @@ export function forClaude(proj: Project, infos: PlayInfo[], question: string, pl
   infos.forEach((i, k) => {
     const p = i.play;
     if (playerId && ![p.targetId, p.passerId, p.pullerId].includes(playerId) && !i.players.some((q) => q.id === playerId)) return;
-    lines.push(`${k + 1}. ${p.offense === 'us' ? 'Our ball' : 'Their ball'}, down ${p.down ?? '?'} and ${p.toGo ?? '?'}, ${p.formation ?? 'formation ?'}, ${p.call ?? 'play ?'}, defence ${p.look ?? '?'}: ${p.result ? RESULTS[p.result].toLowerCase() : 'no result'}${p.touchdown ? ' touchdown' : ''}, ${i.gain ?? '?'} yards, to ${label(p.targetId)}${i.throwAt ? `, ${Math.round(i.throwAt.depth)} yards deep` : ''}${i.timeToThrow ? `, ${n(i.timeToThrow)} s to throw` : ''}.`);
+    lines.push(`${k + 1}. ${p.offense === 'us' ? 'Our ball' : 'Their ball'}, down ${p.down ?? '?'} and ${p.toGo ?? '?'}, ${p.formation ?? 'formation ?'}, ${p.call ?? 'play ?'}, defence ${p.look ?? '?'}: ${p.result ? RESULTS[p.result].toLowerCase() + (unchecked(p) ? ' (read by the app, not checked)' : '') : 'no result'}${p.touchdown ? ' touchdown' : ''}, ${i.gain ?? '?'} yards, to ${label(p.targetId)}${i.throwAt ? `, ${Math.round(i.throwAt.depth)} yards deep` : ''}${i.timeToThrow ? `, ${n(i.timeToThrow)} s to throw` : ''}.`);
   });
   return lines.join('\n');
 }

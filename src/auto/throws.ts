@@ -7,7 +7,7 @@ import { solveN } from './view';
 /** Someone in the play, with where they were on the ground (yards from the camera). */
 export type Hand = { line: Sample[]; offence: boolean };
 /** What the ball tells about a play. The people are numbers in the list that was given. */
-export type BallRead = { snap?: number; /** The snap itself was seen flying. */ saw: boolean; passer?: number; throw?: number; catch?: number; target?: number; result?: 'complete' | 'interception' | 'incomplete' };
+export type BallRead = { /** The throw fits so well that it need not be checked. */ sure?: boolean; /** The snap was seen flying to the one who threw. */ known?: boolean; snap?: number; /** The snap itself was seen flying. */ saw: boolean; passer?: number; throw?: number; catch?: number; target?: number; result?: 'complete' | 'interception' | 'incomplete' };
 /** One flight between two people. `cost` is about how far, in yards, the ball strays from a real throw between them. */
 export type Leg = { start: number; land: number; by: number; to: number; cost: number; flight: Flight };
 
@@ -103,17 +103,22 @@ function dropped(found: Flight[], people: Hand[], l: Leg, height: number): boole
 }
 /** A flight without anybody at its end has to be stronger to be believed. */
 const LOOSE = 10;
+/** A throw that strays further than this from a real one, in yards, may be between other people. */
+const SHAKY = 0.6;
 
-export function readBall(found: Flight[], people: Hand[], o: { snap: number; end: number; height: number; down: Pt; /** Who seems to have taken the snap, from how people stand. */ passer?: number }): BallRead {
-  const legs = course(found, people, o), snap = legs[0] && isSnap(legs[0], people, o.snap, o.down) ? legs[0] : undefined, main = legs.slice(snap ? 1 : 0).pop();
+export function readBall(found: Flight[], people: Hand[], o: { snap: number; end: number; height: number; down: Pt; /** Where the ball lies before the snap. */ line?: Pt; /** Who seems to have taken the snap, from how people stand. */ passer?: number }): BallRead {
+  const legs = course(found, people, o), snap = legs[0] && isSnap(legs[0], people, o.snap, o.down) ? legs[0] : undefined, rest = legs.slice(snap ? 1 : 0);
+  // One pass forward is allowed, and it has to leave from behind the line. Whatever the ball does after that is not the pass.
+  const past = (l: Leg) => { const a = o.line && here(people[l.by], l.start); return a ? (a.x - o.line!.x) * o.down.x + (a.y - o.line!.y) * o.down.y : 0; }, main = [...rest].reverse().find((l) => past(l) < 1.5) ?? rest[0];
+  const known = !!snap && !!main && snap.to === main.by, sure = known && rest.length === 1 && main!.cost < SHAKY && !found.some((f) => f !== main!.flight && f !== snap!.flight && f.score > main!.flight.score * 0.7 && f.from > snap!.land && f.to < o.end && (f.to < main!.start || f.from > main!.land + 0.5));
   const start = snap ? snap.start - LIFT : legs[0] && legs[0].start < o.snap + 0.2 ? legs[0].start - 0.5 : undefined;
   if (!main) {
     // A strong throw that fits nobody at its end came down where nobody was. Only believed when the ball was seen coming down.
     const passer = snap?.to ?? o.passer, l = passer === undefined ? [] : found.filter((f) => f.score > LOOSE && f.from > (snap?.land ?? o.snap + 0.3) && f.to < o.end + 1).map((f) => freeFall(f, people, passer, o.height)).filter((q): q is Free => !!q && q.off < 0.4 && q.speed > 5 && q.speed < 30 && q.low < 2.2 && q.land - q.start < 4), miss = l[0];
-    if (!miss) return { saw: !!snap, snap: start, passer: snap?.to };
+    if (!miss) return { saw: !!snap, known: !!snap || undefined, snap: start, passer: snap?.to };
     let target: number | undefined, near = Infinity; people.forEach((p, i) => { const a = p.offence && i !== passer ? here(p, Math.min(miss.land, o.end)) : null, d = a ? Math.hypot(a.x - miss.at.x, a.y - miss.at.y) : Infinity; if (d < near) { near = d; target = i; } });
-    return { saw: !!snap, snap: start, passer, throw: miss.start, catch: miss.land, target, result: 'incomplete' };
+    return { saw: !!snap, known: !!snap, sure: false, snap: start, passer, throw: miss.start, catch: miss.land, target, result: 'incomplete' };
   }
-  if (dropped(found, people, main, o.height)) return { saw: !!snap, snap: start, passer: main.by, throw: main.start, catch: main.land, target: people[main.to].offence ? main.to : meant(main, people), result: 'incomplete' };
-  return { saw: !!snap, snap: start, passer: main.by, throw: main.start, catch: main.land, target: people[main.to].offence ? main.to : meant(main, people), result: people[main.to].offence ? 'complete' : 'interception' };
+  if (dropped(found, people, main, o.height)) return { saw: !!snap, known, sure, snap: start, passer: main.by, throw: main.start, catch: main.land, target: people[main.to].offence ? main.to : meant(main, people), result: 'incomplete' };
+  return { saw: !!snap, known, sure, snap: start, passer: main.by, throw: main.start, catch: main.land, target: people[main.to].offence ? main.to : meant(main, people), result: people[main.to].offence ? 'complete' : 'interception' };
 }

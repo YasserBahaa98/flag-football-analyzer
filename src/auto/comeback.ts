@@ -42,14 +42,16 @@ function cost(a: Path, b: Path, j: Judge): number | null {
  */
 export function comeback(players: { path: Path; team: 0 | 1 }[], pieces: Path[], size: number, j: Judge): { paths: Path[]; added: { path: Path; team: 0 | 1 }[]; taken: Set<Path> } {
   const slots: Slot[] = players.map((p) => ({ ...p })); for (const team of [0, 1] as const) for (let k = players.filter((p) => p.team === team).length; k < size; k++) slots.push({ path: null, team });
+  // The same two are compared over and over. And with very many loose ends the best answer found so far has to do.
+  const met = new Map<Path, Map<Path, number | null>>(), fit = (a: Path, b: Path) => { let m = met.get(a); if (!m) met.set(a, m = new Map()); let q = m.get(b); if (q === undefined) m.set(b, q = cost(a, b, j)); return q; };
   const known = players.length, paths: (Path | null)[] = slots.map((s) => s.path), taken = new Set<Path>();
   for (const team of [0, 1] as const) {
     const mine = slots.map((_, i) => i).filter((i) => slots[i].team === team), pool = pieces.filter((p) => { const w = j.team(p); return !taken.has(p) && (w === team || (w === undefined && mine.some((i) => paths[i] && goesOn(paths[i]!, p)))); }).sort((a, b) => b.pts.length - a.pts.length).slice(0, 10).sort((a, b) => a.pts[0].t - b.pts[0].t);
-    let best = { c: Infinity, who: [] as number[] }; const now = new Map<number, Path | null>(mine.map((i) => [i, paths[i]])), who: number[] = [];
+    let best = { c: Infinity, who: [] as number[] }; const now = new Map<number, Path | null>(mine.map((i) => [i, paths[i]])), who: number[] = []; let left = 300000;
     const go = (n: number, c: number) => {
-      if (c >= best.c) return; if (n === pool.length) { best = { c, who: [...who] }; return; }
+      if (c >= best.c || left-- < 0) return; if (n === pool.length) { best = { c, who: [...who] }; return; }
       const b = pool[n]; let fresh = false; const tries: [number, number][] = [];
-      for (const i of mine) { const a = now.get(i)!; if (!a) { if (fresh) continue; fresh = true; tries.push([i, NEW]); } else { const q = cost(a, b, j); if (q !== null) tries.push([i, q]); } }
+      for (const i of mine) { const a = now.get(i)!; if (!a) { if (fresh) continue; fresh = true; tries.push([i, NEW]); } else { const q = fit(a, b); if (q !== null) tries.push([i, q]); } }
       for (const [i, q] of tries.sort((x, y) => x[1] - y[1])) { const a = now.get(i)!; now.set(i, b); who[n] = i; go(n + 1, c + q); now.set(i, a); }
       who[n] = -1; go(n + 1, c + NOBODY * Math.min(1, b.pts.length / 12));
     };

@@ -25,6 +25,8 @@ export type Outcome = { made: Made } | { why: 'short' | 'ground' | 'people' | 'c
 /** The snap is read from people starting to run, and they need a moment for that. In five plays marked by hand it came out 0.18 to 0.28 s late. */
 const REACT = 0.25;
 
+const quiet = <T,>(f: () => T): T | null => { try { return f(); } catch (e) { console.warn(e); return null; } };
+
 export class Shot {
   private frames: Frame[] = []; private seen: Seen[][] = []; private camera = new CameraFollower(1.2);
   constructor(private aspect: number) {}
@@ -45,16 +47,17 @@ export class Shot {
     const r = readPlay(paths, t0, t1, { across: grid ? shot.paint!.angle + (grid.across * Math.PI) / 2 : undefined, square: shot.paint?.angle, pitch: laid, size: opt.size, width: opt.field.width, height: shot.height, lens: shot.poses[0].f, inView, bridge: (p) => fill(p, posed, shot.height, this.aspect) });
     if (!r) return { why: 'people' };
     if (!opt.trust && (r.reach < 3 || (r.burst ? r.burst < 2.2 || r.pace < 3 : r.pace < 4.2))) return { why: 'calm' };
-    let ball: Made['ball'], passer = r.passer, target: number | undefined, seenSnap: number | undefined;
+    let ball: Made['ball'], certain = false, passer = r.passer, target: number | undefined, seenSnap: number | undefined;
     if (opt.ball) {
       const near = (t: number) => { let i = posed.findIndex((q) => q.pose.t >= t); if (i < 0) i = posed.length - 1; return Math.max(1, i); };
       const looks = opt.ball.filter(({ t }) => t > t0 - 0.03 && t < t1 + 0.03).map(({ t, spots }): Look => { const i = near(t), a = shot.poses[i - 1], b = shot.poses[i], k = (t - a.t) / (b.t - a.t); return { t, spots, pose: { t, ok: true, r: a.r.map((v, n) => v + (b.r[n] - v) * k), f: a.f + (b.f - a.f) * k }, boxes: seen[k < 0.5 ? i - 1 : i].filter((q) => q.score > 0.4).map((q) => ({ x: q.x + q.w / 2, top: q.y, low: q.y + q.h, half: q.w / 2 })) }; });
-      const b = readBall(flights(moving(looks), this.aspect), r.actors.map((q) => ({ line: q.line, offence: q.team === r.offence })), { snap: r.snap, end: r.end, height: shot.height, down: r.down, passer: r.passer }); ball = {};
-      passer = b.passer ?? passer; target = b.target; seenSnap = b.snap; if (b.throw !== undefined) ball = { throw: b.throw, catch: b.catch, result: b.result };
-      if (b.passer !== undefined) r.sure.passer = true; if (b.snap !== undefined && b.saw) r.sure.snap = true;
+      // Should anything go wrong with the ball, there is still a replay without it.
+      const b = quiet(() => readBall(flights(moving(looks), this.aspect), r.actors.map((q) => ({ line: q.line, offence: q.team === r.offence })), { snap: r.snap, end: r.end, height: shot.height, down: r.down, line: r.ball, passer: r.passer })) ?? { saw: false }; ball = {}; certain = !!b.sure;
+      passer = b.passer ?? passer; target = b.target; seenSnap = b.snap; if (b.throw !== undefined && b.catch! < t1) ball = { throw: b.throw, catch: b.catch, result: b.result };
+      if (b.passer !== undefined) r.sure.passer = !!b.known || (r.sure.passer && b.passer === r.passer); if (b.snap !== undefined && b.saw) r.sure.snap = true;
     }
-    const dir: 1 | -1 = r.down.x >= 0 ? 1 : -1, snap = Math.max(t0, seenSnap ?? r.snap - REACT), start = Math.max(t0, snap - 2), end = Math.min(t1, r.end + 0.7), n = (v: number, d = 5) => Number(v.toFixed(d)), doubts: Doubt[] = [];
-    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.passer) doubts.push('passer'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!r.sure.people) doubts.push('people'); if (ball && ball.throw === undefined) doubts.push('ball');
+    const dir: 1 | -1 = r.down.x >= 0 ? 1 : -1, snap = Math.max(t0, seenSnap ?? r.snap - REACT), start = Math.max(t0, snap - 2), end = Math.min(t1, Math.max(r.end + 0.7, (ball?.catch ?? 0) + 0.5)), n = (v: number, d = 5) => Number(v.toFixed(d)), doubts: Doubt[] = [];
+    if (!r.sure.snap) doubts.push('snap'); if (!r.sure.passer) doubts.push('passer'); if (!r.sure.teams) doubts.push('teams'); if (!r.sure.way) doubts.push('way'); if (!r.sure.people) doubts.push('people'); if (ball && (ball.throw === undefined || !certain)) doubts.push('ball');
     // Where the ball lies on the pitch, as far as the paint shows it. The rest is filled in later from the other plays (see core/place.ts).
     const along = { x: r.down.x * dir, y: r.down.y * dir }, bx = r.ball.x * along.x + r.ball.y * along.y, by = -r.ball.x * along.y + r.ball.y * along.x, { length: L, width: W } = opt.field, known: View['known'] = {}, at = { x: L / 2, y: W / 2 };
     if (laid) { at.y = by - (laid.near + laid.far - W) / 2; known.y = 'paint'; }

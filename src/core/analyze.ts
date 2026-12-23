@@ -1,3 +1,4 @@
+import { unchecked } from './again';
 import { fieldMap } from './homography';
 import { at, between, burst, distance, smooth, topSpeed, YPS_TO_MPH, type Sample } from './motion';
 import { nameRoute, type Route } from './routes';
@@ -137,7 +138,7 @@ function build(proj: Project, play: Play): PlayInfo {
 
 /** A down is a success if it gains 40% of the yards needed on 1st, 60% on 2nd, all of them on 3rd and 4th. */
 export function success(p: Play): boolean | undefined {
-  if (!p.result || p.result === 'penalty') return undefined;
+  if (!p.result || p.result === 'penalty' || unchecked(p)) return undefined;
   if (p.touchdown) return true;
   if (p.result === 'interception' || p.result === 'incomplete' || p.result === 'sack') return false;
   if (p.gain === undefined || !p.down || !p.toGo) return undefined;
@@ -161,7 +162,7 @@ export const laneOf = (right: number, width: number) => (right < -width / 6 ? 'L
 export type TeamStats = ReturnType<typeof teamStats>;
 export function teamStats(proj: Project, infos: PlayInfo[], side: Side) {
   const off = infos.filter((i) => i.play.offense === side);
-  const passes = off.filter((i) => ['complete', 'incomplete', 'interception'].includes(i.play.result ?? ''));
+  const told = off.filter((i) => !unchecked(i.play)), passes = told.filter((i) => ['complete', 'incomplete', 'interception'].includes(i.play.result ?? ''));
   const judged = off.filter((i) => i.success !== undefined);
   const nums = (f: (i: PlayInfo) => number | undefined, l = off) => l.map(f).filter((v): v is number => v !== undefined);
   return {
@@ -169,7 +170,7 @@ export function teamStats(proj: Project, infos: PlayInfo[], side: Side) {
     completions: passes.filter((i) => i.play.result === 'complete').length,
     yards: mean(nums((i) => i.gain)), touchdowns: off.filter((i) => i.play.touchdown).length,
     interceptions: passes.filter((i) => i.play.result === 'interception').length,
-    timeToThrow: mean(nums((i) => i.timeToThrow)), spacing: mean(nums((i) => i.spacing)), yac: mean(nums((i) => i.yac)),
+    timeToThrow: mean(nums((i) => i.timeToThrow, told)), spacing: mean(nums((i) => i.spacing, told)), yac: mean(nums((i) => i.yac, told)),
     byCall: tally(off, (i) => i.play.call), byFormation: tally(off, (i) => i.play.formation),
     byDown: tally(off, (i) => (i.play.down ? `${['1st', '2nd', '3rd', '4th'][i.play.down - 1]} down` : undefined)).sort((a, b) => a.label.localeCompare(b.label)),
     byLook: tally(off, (i) => i.play.look),
@@ -180,7 +181,7 @@ export function teamStats(proj: Project, infos: PlayInfo[], side: Side) {
 export type Tendency = { text: string; share: number; n: number; plays: Play[] };
 /** Habits an opponent could spot: one choice at least 60% of the time over 4 or more plays. */
 export function tendencies(proj: Project, infos: PlayInfo[], side: Side): Tendency[] {
-  const off = infos.filter((i) => i.play.offense === side), out: Tendency[] = [];
+  const off = infos.filter((i) => i.play.offense === side && !unchecked(i.play)), out: Tendency[] = [];
   const scan = (when: string, l: PlayInfo[], what: (i: PlayInfo) => string | undefined, say: (v: string) => string) => {
     const known = l.filter((i) => what(i) !== undefined);
     if (known.length < 4) return;
@@ -209,9 +210,9 @@ export type PlayerStats = ReturnType<typeof playerStats>;
 export function playerStats(proj: Project, infos: PlayInfo[], id: string) {
   const mine = infos.map((i) => ({ i, me: i.players.find((p) => p.id === id) }));
   const seen = mine.filter((q) => q.me) as { i: PlayInfo; me: PlayerInPlay }[];
-  const targets = infos.filter((i) => i.play.targetId === id && i.play.result && ['complete', 'incomplete', 'interception'].includes(i.play.result));
+  const targets = infos.filter((i) => i.play.targetId === id && !unchecked(i.play) && i.play.result && ['complete', 'incomplete', 'interception'].includes(i.play.result));
   const catches = targets.filter((i) => i.play.result === 'complete');
-  const passes = infos.filter((i) => i.play.passerId === id && ['complete', 'incomplete', 'interception'].includes(i.play.result ?? ''));
+  const passes = infos.filter((i) => i.play.passerId === id && !unchecked(i.play) && ['complete', 'incomplete', 'interception'].includes(i.play.result ?? ''));
   const pulls = infos.filter((i) => i.play.pullerId === id), missed = infos.filter((i) => i.play.missedPullIds?.includes(id));
   const val = (f: (q: { i: PlayInfo; me: PlayerInPlay }) => number | undefined) => seen.map(f).filter((v): v is number => v !== undefined);
   const routes = seen.filter((q) => q.me.route && q.me.route !== 'Short');
@@ -235,6 +236,6 @@ export function playerStats(proj: Project, infos: PlayInfo[], id: string) {
 
 /** Passes where a teammate had clearly more room than the chosen target. */
 export function betterOption(i: PlayInfo): { id: string; sep: number; targetSep: number } | null {
-  const target = i.open?.find((o) => o.id === i.play.targetId), best = i.open?.[0];
+  if (unchecked(i.play)) return null; const target = i.open?.find((o) => o.id === i.play.targetId), best = i.open?.[0];
   return target && best && best.id !== target.id && best.sep - target.sep > 2.5 && best.depth > 0 ? { id: best.id, sep: best.sep, targetSep: target.sep } : null;
 }

@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
-import { byHand, takeIn } from '../src/core/again';
+import { byHand, takeIn, unchecked } from '../src/core/again';
+import { invalidate, playerStats, success, teamStats } from '../src/core/analyze';
+import { allInfos } from '../src/core/export';
+import { emptyProject, type Result } from '../src/core/types';
 import { trailAt, viewMap } from '../src/core/view';
 import type { Play, View } from '../src/core/types';
 
@@ -38,4 +41,12 @@ test('tells what the app read about the ball from what a person said', () => {
   expect(byHand(read({ moments: { snap: 1 }, targetId: undefined, result: undefined }))).toBe(true);
   // Saving and opening again must not change the answer.
   expect(byHand(JSON.parse(JSON.stringify(read())))).toBe(false); expect(byHand(JSON.parse(JSON.stringify(play('n', 0, 8, { auto: { doubts: ['ball'], saw: { snap: 1, throw: undefined } } }))))).toBe(false);
+});
+test('a result only the app has read is shown, but counts in no statistics until a person agrees', () => {
+  const read = (id: string, result: Result, more: Partial<Play> = {}) => play(id, 0, 8, { moments: { snap: 1, throw: 3, catch: 4 }, targetId: 'r', passerId: 'q', result, auto: { doubts: [], ball: 1, saw: { snap: 1, throw: 3, catch: 4, targetId: 'r', result } }, ...more }), all = [read('a', 'complete'), read('b', 'incomplete'), read('c', 'interception')];
+  const numbers = (plays: Play[]) => { const proj = { ...emptyProject(), plays }, infos = allInfos(proj), s = teamStats(proj, infos, 'us'); return [s.judged, s.passes.length, s.interceptions, playerStats(proj, infos, 'q').passes.length, playerStats(proj, infos, 'r').targets.length]; };
+  expect(all.map(unchecked)).toEqual([true, true, true]); expect(all.map(success)).toEqual([undefined, undefined, undefined]); expect(numbers(all)).toEqual([0, 0, 0, 0, 0]);
+  for (const p of all) { p.auto!.agreed = true; invalidate(p); } expect(all.map(unchecked)).toEqual([false, false, false]); expect(numbers(all)).toEqual([2, 3, 1, 3, 3]); expect(all.map(byHand)).toEqual([true, true, true]);
+  // Correcting it, or saying how far it went, is agreeing too. What a person set by hand always counts.
+  expect(unchecked(read('d', 'complete', { gain: 5 }))).toBe(false); expect(unchecked({ ...read('e', 'complete'), result: 'incomplete' })).toBe(false); expect(unchecked(play('f', 0, 8, { result: 'incomplete' }))).toBe(false);
 });

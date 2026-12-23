@@ -114,7 +114,7 @@ export class AutoRun {
   /** Starts the ball AI and says which pictures it wants from a stretch: all of them, up to thirty a second. */
   private async openBall(windows: Window[], shape: Shape, gpu: boolean): Promise<(p: Window) => number[]> {
     const beat = this.reader?.beat, none = () => []; if (!beat || !(beat.rate > 10)) { this.log.ball = { engine: 'none', workers: 0, ms: 0, pictures: 0, maths: 0, note: 'the video is read by jumping' }; return none; }
-    const ball = this.ball = await BallEye.open(shape.ball, gpu, Math.max(1, Math.min(4, navigator.hardwareConcurrency >> 2))); this.log.ball = ball.log; if (this.stop.signal.aborted) throw new DOMException('Stopped', 'AbortError');
+    const ball = this.ball = await BallEye.open(shape.ball, gpu, Math.max(1, Math.min(4, navigator.hardwareConcurrency >> 2)), (b) => { this.ball = b; }); this.log.ball = ball.log; if (this.stop.signal.aborted) throw new DOMException('Stopped', 'AbortError');
     const step = Math.max(1, Math.round(beat.rate / 30)) / beat.rate, many = windows.reduce((a, p) => a + (p.end - p.start) / step, 0);
     if (!ball.works) return none; if (ball.log.engine === 'cpu' && ball.log.ms * many > LONGEST) { ball.log.note += '; stopped: it would take too long without a graphics card'; ball.log.engine = 'none'; ball.close(); return none; }
     // A little after each picture is due, so rounding never fetches the one before.

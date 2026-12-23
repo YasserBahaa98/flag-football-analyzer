@@ -108,3 +108,18 @@ it('tells a dropped ball from a caught one', () => {
     expect(read(l)).toMatchObject({ result: 'incomplete', passer: QB, target: 2 });
   }
 });
+
+it('takes the pass from behind the line for the throw, not what the ball does after the catch, and says which readings are sure', () => {
+  const at = place(CENTRE, SNAP), way = { x: Math.cos(w.angle), y: Math.sin(w.angle) }, see = (t: Toss[], seed: number) => readBall(flights(moving(film(t, seed)), ASPECT), hands, { snap: SNAP + 0.15, end: 6.4, height: w.height, down: way, line: at });
+  for (const seed of [31, 32, 33]) {
+    const pass: Toss = { by: QB, to: 2, at: 3.6, land: 4.6 }; expect(see([SNAPPED, pass], seed)).toMatchObject({ passer: QB, target: 2, sure: true, known: true });
+    const more = see([SNAPPED, pass, { by: 2, to: 3, at: 5, land: 6.2 }], seed); expect(more).toMatchObject({ passer: QB, target: 2, sure: false }); expect(Math.abs(more.throw! - 3.6)).toBeLessThan(0.15);
+    // Without the snap, who threw is less certain.
+    expect(see([pass], seed)).toMatchObject({ known: false, sure: false });
+  }
+});
+it('puts very many loose ends together quickly', () => {
+  const r = rng(9), piece = (from: number, to: number) => { const x = (r() - 0.5) * 14, y = 20 + r() * 10; return { color: [200, 40, 40], pts: Array.from({ length: Math.round((to - from) * 12) }, (_, i) => ({ t: from + i / 12, g: { x, y }, img: { x: 0.5, y: 0.5 }, score: 0.9 })) } as never; };
+  const began = performance.now(), l = Array.from({ length: 10 }, () => { const s = 4 + r() * 5; return piece(s, s + 1 + r()); }), out = comeback(Array.from({ length: 7 }, () => ({ path: piece(0, 3 + r()), team: 0 as const })), l, 7, { team: () => 0, gap: () => 0.1, inView: () => false });
+  expect(out.paths).toHaveLength(7); expect(performance.now() - began).toBeLessThan(5000);
+});

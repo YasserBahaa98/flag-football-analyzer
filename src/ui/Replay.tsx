@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { betterOption, playInfo, type PlayInfo } from '../core/analyze';
-import { sameBall } from '../core/again';
+import { sameBall, unchecked } from '../core/again';
 import { ballAt, ballGone, spaceAt, type Gone } from '../core/ball';
 import { calm } from '../core/line';
 import { at, between, YPS_TO_MPH } from '../core/motion';
@@ -251,6 +251,7 @@ function BallPanel({ play, info, chosen, name, now, pick, off }: { play: Play; i
       <button class="btn sm" disabled={off} onClick={() => set((p) => { p.targetId = mine; p.result = 'run'; delete p.moments.throw; delete p.moments.catch; })}>Ran with it</button></div></>
       : <span class="small muted">{chosen ? 'That player is on defence. ' : ''}To put this right, click a player with the ball on the field, then say what they did.</span>}
     {note && <span class="small" role="status">{note}</span>}
+    {unchecked(play) && <div class="row"><button class="btn sm" disabled={off} onClick={() => set((p) => { p.auto!.agreed = true; p.auto!.doubts = p.auto!.doubts.filter((k) => k !== 'ball'); })}>That's right</button><span class="small muted">Only throws you agree with count in the numbers.</span></div>}
     <div class="row">{has(play.passerId) && <button class="btn sm" disabled={off} onClick={after('throw', (p, t) => { p.moments.throw = t; if (p.result === 'run') p.result = undefined; if (p.moments.catch !== undefined && p.moments.catch <= t) delete p.moments.catch; })}>Thrown now</button>}
       {m.throw !== undefined && play.result === 'complete' && <button class="btn sm" disabled={off} title="The ball reached this player but was not caught" onClick={() => set((p) => { p.result = 'incomplete'; })}>It was dropped</button>}
       {told && <button class="link small" disabled={off} onClick={() => set((p) => { delete p.moments.throw; delete p.moments.catch; delete p.targetId; delete p.result; })}>Clear the throw and catch</button>}</div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { teamStats, type PlayInfo } from '../core/analyze';
+import { unchecked } from '../core/again';
 import { teamFocus } from '../core/coach';
 import { allInfos } from '../core/export';
 import { FIELDS, type Project } from '../core/types';
@@ -21,7 +22,7 @@ export function Home() {
   if (!proj.games.length) return <Welcome />;
   const games = [...proj.games].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999')), last = games[games.length - 1];
   const infos = allInfos(proj), s = teamStats(proj, infos, 'us'), focus = teamFocus(proj, infos), per = games.map((g) => teamStats(proj, infos.filter((i) => i.play.gameId === g.id), 'us')), l = per[per.length - 1], count = proj.plays.filter((p) => p.gameId === last.id).length;
-  const ours = infos.filter((i) => i.play.offense === 'us' && i.mapped && i.players.length > 0), ready = ours.filter((i) => i.play.result), value = (i: PlayInfo) => (i.play.touchdown ? 100 : 0) + (i.gain ?? 0);
+  const ours = infos.filter((i) => i.play.offense === 'us' && i.mapped && i.players.length > 0), ready = ours.filter((i) => i.play.result && !unchecked(i.play)), value = (i: PlayInfo) => (i.play.touchdown ? 100 : 0) + (i.gain ?? 0);
   const best = ready.filter((i) => i.success).sort((a, b) => value(b) - value(a)), look = ready.filter((i) => i.success === false || i.play.result === 'interception').sort((a, b) => Number(b.play.result === 'interception') - Number(a.play.result === 'interception') || value(a) - value(b));
   // Different plays come first, then repeats of the same one.
   const mixed = (l: PlayInfo[]) => { const seen = new Set<string>(), a: PlayInfo[] = [], b: PlayInfo[] = []; for (const i of l) { const k = i.play.call ?? i.play.id; (seen.has(k) ? b : a).push(i); seen.add(k); } return [...a, ...b]; };
@@ -40,7 +41,7 @@ export function Home() {
         {cards.length > 0 && <section class="stack"><div class="row between"><h2>{ready.length ? 'Plays to watch together' : 'Your replays'}</h2>{ready.length > 0 && <Seg label="Which plays" value={show} options={[['best', 'Our best'], ['look', 'Worth another look']]} onChange={setShow} />}</div><div class="pcards">{cards.map((i) => <PlayCard key={i.play.id} proj={proj} i={i} />)}</div></section>}
         <div class="split">
           <section class="panel"><div class="row between" style="margin-bottom:12px"><h2>Work on this next</h2>{focus.length > 0 && <a class="btn sm" href={href('practice')}><Icon n="practice" s={18} />Make a practice plan</a>}</div>{focus.length ? focus.slice(0, 3).map((f) => <div class="focus" key={f.title}><h3>{f.title}</h3><p>{f.why}</p><PlayLinks proj={proj} plays={f.plays} max={4} /></div>) : <p class="muted">Tag more plays and the app will point out what to work on.</p>}</section>
-          <section class="panel"><h2 style="margin-bottom:8px">Games</h2><table><tbody>{[...games].reverse().map((g) => { const p = proj.plays.filter((q) => q.gameId === g.id), tagged = p.filter((q) => q.result).length; return <tr class="pick" key={g.id} onClick={() => go('film', { game: g.id })}><td><a href={href('film', { game: g.id })} style="font-weight:600">{g.name}</a><div class="small muted">{g.date ? day(g.date) : 'No date'}</div></td><td class="num" style="text-align:right">{p.length} plays<div class="small muted">{tagged} tagged</div></td><td style="width:26px;padding-right:0;color:var(--muted)"><Icon n="right" s={18} /></td></tr>; })}</tbody></table></section>
+          <section class="panel"><h2 style="margin-bottom:8px">Games</h2><table><tbody>{[...games].reverse().map((g) => { const p = proj.plays.filter((q) => q.gameId === g.id), tagged = p.filter((q) => q.result && !unchecked(q)).length; return <tr class="pick" key={g.id} onClick={() => go('film', { game: g.id })}><td><a href={href('film', { game: g.id })} style="font-weight:600">{g.name}</a><div class="small muted">{g.date ? day(g.date) : 'No date'}</div></td><td class="num" style="text-align:right">{p.length} plays<div class="small muted">{tagged} tagged</div></td><td style="width:26px;padding-right:0;color:var(--muted)"><Icon n="right" s={18} /></td></tr>; })}</tbody></table></section>
         </div>
       </div>
     </>

@@ -50,7 +50,7 @@ export type Play = {
   mappingId?: string;
   cameraMoved?: boolean;
   /** Set when the app made this play by itself. */
-  view?: View; auto?: { doubts: Doubt[]; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean; saw?: Saw };
+  view?: View; auto?: { doubts: Doubt[]; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean; saw?: Saw; /** Set once a person has said that the throw and the catch were read right. */ agreed?: boolean };
   tracks: Track[]; drawings: Drawing[]; comments: Comment[];
 };
 

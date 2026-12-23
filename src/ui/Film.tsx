@@ -7,7 +7,7 @@ import { clock, Jersey, Modal, outcome, playNumber, playTitle, Seg, who } from '
 import { Thumb } from './charts';
 import { Icon, PlayIcon } from './icons';
 import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, stopAuto, tookSnap, useJob } from './auto';
-import { byHand } from '../core/again';
+import { byHand, unchecked } from '../core/again';
 import { gameFromFile, NEW_GAME, oldAutoName } from '../core/name';
 import { trailAt, viewMap } from '../core/view';
 import { canUndo, edit, editPlay, go, href, undo, useStore } from './store';
@@ -169,7 +169,7 @@ function Room({ proj, game, playId, at, startTab }: { proj: Project; game: Game;
   });
 
   if (!source) return <OpenVideo game={game} />;
-  const map = fieldMap(mapping), steps: [Tab, string, boolean][] = [['tag', 'Tag', !!play?.result], ['map', 'Field', !!map], ['track', 'Players', !!play?.tracks.some((t) => t.playerId)], ['notes', 'Notes', !!play && play.comments.length + play.drawings.length > 0]];
+  const map = fieldMap(mapping), steps: [Tab, string, boolean][] = [['tag', 'Tag', !!play?.result && !unchecked(play)], ['map', 'Field', !!map], ['track', 'Players', !!play?.tracks.some((t) => t.playerId)], ['notes', 'Notes', !!play && play.comments.length + play.drawings.length > 0]];
   const at0 = play ? plays.indexOf(play) : -1;
   return (
     <div class="film">
@@ -331,7 +331,7 @@ function TagStep({ proj, play, source, select }: { proj: Project; play: Play; so
       <div class="stack" style="gap:6px" data-tour="tag-ball"><b>Key moments</b><span class="small muted">{inside ? 'Step to the exact frame, then press the button or its letter.' : 'The video is outside this play now. Go back into the play to mark a moment.'}</span>
         <div class="grid2">{MOMENTS.map(([k, l, key]) => <div class="row" key={k} style="gap:4px;flex-wrap:nowrap"><button class={`btn sm ${play.moments[k] !== undefined ? 'on' : ''}`} style="flex:1" disabled={!inside} onClick={() => set((p) => { p.moments[k] = source.time; })}>{l} <span style="opacity:.7">({key.toUpperCase()})</span></button>
           {play.moments[k] !== undefined && <><button class="link small num" aria-label={`Go to ${l}`} onClick={() => source.seek(play.moments[k]!)}>{(play.moments[k]! - play.start).toFixed(1)}s</button><button class="link small" aria-label={`Clear ${l}`} onClick={() => set((p) => { delete p.moments[k]; })}>✕</button></>}</div>)}</div></div>
-      <div class="grid2"><label class="f">Result<select value={play.result ?? ''} onChange={(e) => { const v = (e.currentTarget.value || undefined) as Result | undefined; set((p) => { p.result = v; }); }}><option value="">Not set</option>{Object.entries(RESULTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <div class="grid2"><label class="f">Result<select value={play.result ?? ''} onChange={(e) => { const v = (e.currentTarget.value || undefined) as Result | undefined; set((p) => { p.result = v; }); }}><option value="">Not set</option>{Object.entries(RESULTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>{unchecked(play) && <span class="small muted" data-read>Read by the app. <button type="button" class="link small" onClick={() => set((p) => { p.auto!.agreed = true; p.auto!.doubts = p.auto!.doubts.filter((k) => k !== 'ball'); })}>That's right</button></span>}</label>
         <label class="f">Yards gained<input type="number" value={play.gain ?? ''} placeholder={info.gain !== undefined ? `About ${info.gain}` : ''} onChange={(e) => { const v = num(e.currentTarget.value); set((p) => { p.gain = v; }); }} /></label></div>
       <label class="check"><input type="checkbox" checked={!!play.touchdown} onChange={(e) => { const v = e.currentTarget.checked; set((p) => { p.touchdown = v; }); }} />Touchdown</label>
       <div class="grid2" data-tour="tag-ball"><Pick proj={proj} side={play.offense} label="Passer" value={play.passerId} onChange={(v) => set((p) => { tookSnap(p, v); })} /><Pick proj={proj} side={play.offense} label={run ? 'Ball carrier' : 'Thrown to'} value={play.targetId} onChange={(v) => set((p) => { p.targetId = v; })} /></div>
