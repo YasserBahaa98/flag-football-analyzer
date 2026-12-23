@@ -88,7 +88,7 @@ export function course(found: Flight[], people: Hand[], o: { snap: number; end: 
   go(0, null, 0, []); return best.l;
 }
 const backOf = (l: Leg, people: Hand[], down: Pt) => { const a = here(people[l.by], l.start), b = here(people[l.to], l.land); return a && b ? (a.x - b.x) * down.x + (a.y - b.y) * down.y : 0; };
-const isSnap = (l: Leg, people: Hand[], snap: number, down: Pt) => Math.abs(l.start - snap) < 0.7 && l.land - l.start < 0.9 && people[l.to].offence && backOf(l, people, down) > 2;
+const isSnap = (l: Leg, people: Hand[], snap: number, down: Pt) => Math.abs(l.start - snap) < 0.7 && l.land - l.start < 1.3 && people[l.to].offence && backOf(l, people, down) > 2;
 /** Who an intercepted pass was for: the teammate next to whom the interceptor stood, closer than any other defender. */
 function meant(l: Leg, people: Hand[]): number | undefined {
   const c = here(people[l.to], l.land)!, gap = (p: Pt | null, q: Pt | null) => (p && q ? Math.hypot(p.x - q.x, p.y - q.y) : Infinity); let best: number | undefined, near = Infinity;

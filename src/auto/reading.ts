@@ -79,7 +79,7 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   const long = Math.max(1, Math.min(4, end - snap));
   const placed = all.map((a, k) => { const s = here(a.line, snap + 0.1), p = s && { d: (s.x - ball.x) * down.x + (s.y - ball.y) * down.y, r: (s.x - ball.x) * side.x + (s.y - ball.y) * side.y }; const live = a.line.filter((q) => q.t >= snap - 0.3 && q.t <= end), moved = live.length ? Math.max(...live.map((q) => Math.hypot(q.x - live[0].x, q.y - live[0].y))) : 0, share = live.length * step / long; return { ...a, k, p, color: shirtAt(a.path, snap), moved, share, noise: s ? shaky(s) : 9 }; }), cand = placed.filter((a) => a.p && Math.abs(a.p.d) < 22 && Math.abs(a.p.r) < opt.width * 0.75 && a.share > 0.3
     // Someone who hardly moves only counts near the ball: a quarterback or centre. Out wide it is a coach, a referee or a substitute.
-    && (a.moved > 3 + a.noise * 1.6 || (a.moved > 1 + a.noise * 1.6 && Math.abs(a.p.r) < 7 && Math.abs(a.p.d) < 9) || (a.share > 0.6 && Math.abs(a.p.r) < 4.5 && a.p.d < 1 && a.p.d > -12)));
+    && (a.moved > 3 + a.noise * 1.6 || (a.moved > 1 + a.noise * 1.6 && Math.abs(a.p.r) < 7 && Math.abs(a.p.d) < 9) || (a.share > 0.6 && Math.abs(a.p.r) < 4.5 && a.p.d < 1 && a.p.d > -15)));
   // Referees and coaches wear something few others here do, and rarely run far. Only the hue counts, because shade changes brightness.
   const alike = (a: (typeof cand)[0]) => cand.filter((b) => b !== a && hueGap(a.color, b.color) < 0.2).length, odd = new Map(cand.map((a) => [a, cand.length >= 8 && ((alike(a) < 2 && a.moved < 3 + a.noise) || (!alike(a) && a.moved < 9)) ? 1.6 : 0]));
   for (let i = cand.length; i-- > 0 && cand.length > 8;) if (odd.get(cand[i])) cand.splice(i, 1);
