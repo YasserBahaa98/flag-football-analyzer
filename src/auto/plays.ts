@@ -99,11 +99,14 @@ export function findPlays(beats: Beat[]): { start: number; end: number; strength
   if (!peaks.length) return []; const top = rise[peaks[0]], snaps = peaks.filter((i) => rise[i] >= top * 0.4);
   return snaps.sort((a, b) => a - b).map((i, k) => {
     // It lasts until hardly anyone runs any more, the picture cuts, or the next one is about to start.
-    const [s0, s1] = shot(i), level = avg(run.slice(i, i + w)), stop = Math.min(s1, i + Math.round(12 / step), k + 1 < snaps.length ? Math.max(i + 2, snaps[k + 1] - Math.round(1.5 / step)) : n); let b = i + Math.round(4 / step), quiet = 0;
+    const [s0, s1] = shot(i), level = avg(run.slice(i, i + w)), next = snaps.slice(k + 1).find((j) => (j - i) * step >= SOONEST || shot(j)[0] !== s0) ?? n, stop = Math.min(s1, i + Math.round(12 / step), next < n ? Math.max(i + 2, next - Math.round(1.5 / step)) : n); let b = i + Math.round(4 / step), quiet = 0;
     for (let q = i + 1; q <= Math.min(b, stop - 1); q++) if (beats[q].cut) { b = q; quiet = 9; }
     while (b < stop - 1 && quiet * step < 1.5 && !beats[b + 1].cut) { b++; quiet = run[b] < level * 0.45 ? quiet + 1 : 0; }
-    return { start: Math.max(beats[s0].t, beats[i].t - 1), end: Math.max(beats[i].t + 1, beats[Math.max(0, Math.min(b, stop - 1))].t + step), strength: rise[i] / top, from: beats[s0].t, to: s1 < n ? beats[s1].t : Infinity };
+    return { start: Math.max(beats[s0].t, beats[i].t - 1), end: Math.max(beats[i].t + 1, beats[Math.max(0, Math.min(b, stop - 1))].t + step), strength: rise[i] / top, from: beats[s0].t, to: Math.min(s1 < n ? beats[s1].t : Infinity, next < n ? Math.max(beats[shot(next)[0]].t, beats[next].t - 1) : Infinity) };
   });
 }
+/** Teams need longer than this, in seconds, from one snap to the next. A second burst of running before that, with no cut in between,
+ *  is the same play going on, such as a run after the catch, so the play before is not cut short for it. */
+const SOONEST = 10;
 /** Ten players, and some for referees. */
 const MOST = 12;

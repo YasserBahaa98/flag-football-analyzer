@@ -77,6 +77,8 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **What the app read does not count until somebody agrees.** Results read from the ball are shown in the replay, but stay out of all statistics and advice until a person presses "That's right", corrects them, or adds the yards.
 
+**The ball AI gets four colour values per picture, though it needs three.** With three (nine for the three pictures), the engine we use read the first layer wrongly on every graphics card, as if the ball were where it was one picture earlier. The app's own check caught it and switched the graphics card off for the ball, so the first published version showed no ball at all on fast computers. The fourth value is ignored, and the answers are the same to the last digit. `e2e/ball.mjs` runs the ball AI through the browser's graphics path, which the unit tests cannot.
+
 **What the ball AI learned from.** Footballs in Open Images (boxes CC BY 4.0, pictures CC BY 2.0), two flag football videos that their owner gave to the public (CC0), and balls pasted into them. No match video from a user of this app was used.
 
 **It says what it does not know.** Every automatic play lists its doubts. What the app read about the throw is kept apart from what a person says, so going through a video again replaces the first and never the second.
@@ -84,6 +86,8 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 **Where on the pitch.** Both sidelines are 25 yards apart and the yard lines 5, which fits the paint in only a few ways. The exact yard line is named only where a sideline is seen to stop at an end line. Cameras mostly stand still between plays, so what one play shows holds for the others. Without paint, all plays together must fit on the pitch. A play is only ever moved as a whole, never turned or bent, and someone who steps out stays out.
 
 **Feet, not the bottom of the box.** The AI's box ends below the front foot. Players now stand 6 % of their height above it, which is between their feet. This alone took the typical error from 0.63 to 0.27 yards on plays marked by hand.
+
+**A second burst of running does not end a play.** A receiver who breaks free looks like a new snap. In one shot, two snaps are never less than ten seconds apart, so the play before now keeps its full length. In the test game this gave back the end of several plays, among them a throw and catch, and a run to a touchdown.
 
 **Players who come back are matched for the whole play at once.** The camera follows the ball, so receivers leave the picture and return seconds later. Every loose piece is given to the player it fits best, or to nobody, by comparing all possible ways to share them out: where each was heading, how fast they would have had to run, the shirt, and whether they would have been in the picture all along.
 

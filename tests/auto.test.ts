@@ -85,6 +85,13 @@ describe('plays the app makes by itself', () => {
     expect(findPlays(beats.map((b) => ({ ...b, run: 0.3 })))).toEqual([]);
     const p = pad(l, 70); expect(p[0].start).toBeLessThan(l[0].start - 2); expect(pad([{ start: 1, end: 5 }, { start: 5.5, end: 9 }], 9.5)).toEqual([{ start: 0, end: 5.5 }, { start: 2.5, end: 9.5 }]); // the lead-in may overlap, or the snap cannot be recognised
   });
+  it('does not end a play because people start running again after the catch', () => {
+    // The numbers of a real play: the throw came at 21 s and the catch at 23 s, but the replay stopped at 20.5 s. The next shot starts at 27.5 s.
+    const run = [2.2, 5.4, 4.7, 3, 3.3, 2.9, 2.1, 4.5, 1.8, 1.5, 2.1, 5.4, 6.1, 7.8, 3.6, 4.4, 1.6, 2.3, 6.2, 3.4, 2.1, 1.6, 1.7, 1], quiet = Array(31).fill(0.4), beats = [...quiet, 0, ...run, ...Array(4).fill(6), ...Array(12).fill(0.3)].map((r, i) => ({ t: i / 2, run: r, people: 40, cut: i === 31, link: [31, 56].includes(i) ? 0 : 0.9 }));
+    const one = pad(findPlays(beats), 33.5).find((p) => p.start <= 15.5 && p.end > 16)!; expect(one.end).toBeGreaterThan(24.5); expect(one.end).toBeLessThanOrEqual(28);
+    // Two bursts far enough apart are two plays, and the first still ends before the second.
+    const two = findPlays(Array.from({ length: 80 }, (_, i) => ({ t: i / 2, run: (i > 10 && i < 24) || (i > 36 && i < 50) ? 6 : 1.5, people: 12, cut: false }))); expect(two.length).toBe(2); expect(pad(two, 40)[0].end).toBeLessThanOrEqual(18.5);
+  });
   it('finds a play right at the start, and one among people milling about', () => {
     const run = (t: number) => (t > 6 && t < 11 ? 5 : t > 26 && t < 30 ? 5 : t < 6 ? 0.8 : t > 18 && t < 24 ? 1.6 : 0.9), l = pad(findPlays(Array.from({ length: 90 }, (_, i) => ({ t: i / 2, run: run(i / 2), people: 20, cut: false }))), 45);
     for (const snap of [6.5, 26.5]) expect(l.some((p) => p.start <= snap - 2 && p.end >= snap + 4), JSON.stringify(l)).toBe(true);

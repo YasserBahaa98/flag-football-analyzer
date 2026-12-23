@@ -12,6 +12,7 @@ if (!existsSync('e2e/out/play.mp4')) await import('./fixture.mjs');
 const truth = JSON.parse(readFileSync('e2e/out/truth.json', 'utf8')), OUT = 'e2e/out/';
 const server = await preview({ preview: { port: 5320 }, logLevel: 'error' });
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const { checkBall } = await import('./ball.mjs');
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
 const page = await ctx.newPage(); page.setDefaultTimeout(8000);
 const errors = [], outside = [];
@@ -180,6 +181,7 @@ try {
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' }, plain = createServer((q, r) => { const f = `dist${q.url === '/' ? '/index.html' : q.url.split('?')[0]}`; setTimeout(() => { if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[f.split('.').pop()] ?? 'application/octet-stream' }); r.end(readFileSync(f)); }, f.endsWith('sw.js') ? 1500 : 0); }).listen(5321);
   const visit = async (pick) => { const c = await known(); await c.route((u) => u.hostname !== 'localhost', (r) => r.abort()); const v = await c.newPage(); let loads = 0; v.on('load', () => loads++); await v.goto('http://localhost:5321/'); if (pick) await v.setInputFiles('input[aria-label="Choose a game video"]', `${OUT}play.mp4`); await v.waitForTimeout(4000); const r = { loads, fast: await v.evaluate(() => crossOriginIsolated), video: await v.locator('.film video.src').count() }; await c.close(); return r; };
   const [still, picked] = await Promise.all([visit(false), visit(true)]); plain.close(); ok('the first visit speeds up the AI, but never loses a chosen video', still.fast && still.loads === 2 && picked.video === 1 && picked.loads === 1, JSON.stringify([still, picked]));
+  await checkBall({ chromium, ok, url: 'http://localhost:5320/' });
   await checkTour({ browser, ok, errors, url: 'http://localhost:5320/', video: `${OUT}play.mp4` });
   ok('no page errors', errors.length === 0, errors.join(' | '));
   ok('nothing was sent to the internet', outside.length === 0, outside.join(' '));

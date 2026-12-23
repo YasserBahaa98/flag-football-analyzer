@@ -27,7 +27,7 @@ export function onePerPerson(all: Seen[]): Seen[] {
 
 /** Adds room before the snap and after the pull. The lead-in may overlap the stretch before: without people standing still first, a snap cannot be recognised. It never reaches into another shot. */
 export function pad(found: (Window & { from?: number; to?: number })[], duration: number): Window[] {
-  return found.map((p, i) => ({ start: Math.max(0, p.from ?? 0, p.start - 3), end: Math.min(duration, p.to ?? duration, p.end + 1.5, found[i + 1]?.start ?? duration) })).filter((p) => p.end - p.start >= 3);
+  return found.map((p, i) => ({ start: Math.max(0, p.from ?? 0, p.start - 3), end: Math.min(duration, p.end + 1.5, p.to ?? found[i + 1]?.start ?? duration) })).filter((p) => p.end - p.start >= 3);
 }
 
 /** Running that picks up again in the middle of a play can look like a new snap. A real one only comes after the play before is over. */

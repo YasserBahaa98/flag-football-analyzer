@@ -21,7 +21,7 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 Checked: 136 unit tests, 59 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
 
 ## Not tested
-The search for the ball on a real graphics card (its speed most of all), smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, the recorded way of running on a real graphics card, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
+The search for the ball on a real graphics card (it failed on the first one tried, and was put right with an imitated card that shows the same fault; its speed is still unknown), smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, the recorded way of running on a real graphics card, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
 
 ## Next, in order
 1. Run it on the team's own video, and on a second lined game. The rules were set on one game, so this is the real test.
@@ -30,7 +30,8 @@ The search for the ball on a real graphics card (its speed most of all), smoothn
 4. Check yards against 5 or more cones at measured spots.
 5. Watch a coach use it without help, and fix where they get stuck.
 6. Build a play by hand, by dragging players on an empty field. The owner asked to be reminded of this later.
-7. Low, shaky video without lines: players are missed and the direction is often a guess.
+7. The end of a play after an interception: when everybody slows down for more than two seconds before the run back, the replay stops too early (seen once).
+8. Low, shaky video without lines: players are missed and the direction is often a guess.
 
 ## Resuming work
 `npm install && npm run build && npm test && npm run e2e`. Real footage and model files are never committed, except our own small `src/ball/ball.onnx`, which was trained on openly licensed pictures only. Before pushing, build from a fresh clone: ignored files are missing there.

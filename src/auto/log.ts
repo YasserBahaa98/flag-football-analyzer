@@ -17,6 +17,8 @@ export function newLog([width, height]: [number, number], seconds: number): RunL
 }
 /** Did the AI see players at all? In a flag football video there are usually ten or more people in the picture. */
 export const crowd = (l: RunLog) => { const n = l.beats.map((b) => b[2] ?? 0).sort((a, b) => a - b); return n.length ? n[n.length >> 1] : 0; };
+/** Replays were made without the ball, or the search for it broke off. */
+export const noBall = (l: RunLog) => !!l.ball && (l.ball.engine === 'none' || l.ball.note.includes('stopped'));
 
 const sec = (ms: number) => (ms < 9950 ? (ms / 1000).toFixed(1) : String(Math.round(ms / 1000)));
 /** The log in words, for people. */

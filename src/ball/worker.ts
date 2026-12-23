@@ -19,9 +19,12 @@ async function trial(): Promise<{ ok: boolean; ms: number; found: string }> {
 async function load(q: Extract<BallAsk, { type: 'load' }>) {
   size = q.size; const [w, h] = size, notes: string[] = [], file = new Uint8Array(await (await fetch(q.url)).arrayBuffer()), freeDimensionOverrides = { height: h, width: w };
   if (q.card) {
-    try { ort = await import('onnxruntime-web/webgpu'); ort.env.webgpu.powerPreference = 'high-performance'; net = await ort.InferenceSession.create(file, { executionProviders: ['webgpu'], freeDimensionOverrides }); const t = await trial(); notes.push(`graphics card: ${t.found}, ${t.ms.toFixed(1)} ms`); if (t.ok) return reply({ type: 'ready', engine: 'gpu', ms: t.ms, note: notes.join('; ') }); }
-    catch (e) { notes.push(`graphics card failed: ${words(e)}`); }
-    await net?.release().catch(() => undefined); net = null;
+    // The engine once read the first layer wrongly in its usual memory layout, on every card. The AI file avoids that now; the other layout is there in case something like it happens again.
+    for (const [name, way] of [['graphics card', 'webgpu'], ['graphics card, other layout', { name: 'webgpu', preferredLayout: 'NCHW' }]] as const) {
+      try { ort = await import('onnxruntime-web/webgpu'); ort.env.webgpu.powerPreference = 'high-performance'; net = await ort.InferenceSession.create(file, { executionProviders: [way], freeDimensionOverrides }); const t = await trial(); notes.push(`${name}: ${t.found}, ${t.ms.toFixed(1)} ms`); if (t.ok) return reply({ type: 'ready', engine: 'gpu', ms: t.ms, note: notes.join('; ') }); }
+      catch (e) { notes.push(`${name} failed: ${words(e)}`); }
+      await net?.release().catch(() => undefined); net = null;
+    }
   }
   ort = await import('onnxruntime-web/wasm'); ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency >> 1)) : 1; net = await ort.InferenceSession.create(file, { executionProviders: ['wasm'], freeDimensionOverrides });
   const t = await trial(); notes.push(`processor: ${t.found}, ${t.ms.toFixed(0)} ms`); if (!t.ok) throw new Error(notes.join('; ')); reply({ type: 'ready', engine: 'cpu', ms: t.ms, note: notes.join('; ') });
