@@ -127,10 +127,10 @@ export function Tour() {
 }
 
 function Guide() {
-  const proj = getProject(), own = has(proj, 'replay'), unsaved = !!document.querySelector('.whatif.on');
+  const proj = getProject(), own = has(proj, 'replay'), unsaved = !!document.querySelector('.whatif.on') || [...document.querySelectorAll<HTMLTextAreaElement>('main textarea:not([readonly])')].some((t) => t.value.trim());
   return <Modal title="Show me around" wide onClose={closeGuide}>
     <div class="guide-top"><div><b>Take the tour</b><p class="small muted">{TOUR.length} short steps. {own ? 'It goes back to this page afterwards.' : 'It shows some things in the demo season, with made-up games, and goes back to this page afterwards.'}</p></div><button class="btn go big" onClick={() => start(TOUR)}>Start from the beginning</button></div>
-    {unsaved && <p class="note warn small">Your "What if?" version is not saved. It will be gone if you go to another page.</p>}
+    {unsaved && <p class="note warn small">Something on this page is not saved yet: your "What if?" version or the text you typed. It will be gone if you go to another page.</p>}
     <h3>What do you want to do?</h3>
     <div class="asks">{ASKS.map(([name, ids]) => <section key={name} aria-label={name}><h4>{name}</h4>{ids.map((id) => <button key={id} class="ask" data-ask={id} onClick={() => start([id])}><Icon n={topic(id).icon} />{topic(id).label}</button>)}</section>)}</div>
     <div class="row"><button class="btn" onClick={closeGuide}>Close</button></div>
@@ -173,9 +173,9 @@ function Card({ r }: { r: Run }) {
   const t = topic(r.ids[r.i]), other = !tour && r.from.project !== idOf(), go = (d: 1 | -1) => () => { if (!going) void show(r.i + d, d); }, last = r.i === r.ids.length - 1;
   return <>
     {lay?.hole && <div class="hole noprint" key={now?.target} data-at={now?.target} style={`left:${lay.hole.x}px;top:${lay.hole.y}px;width:${lay.hole.w}px;height:${lay.hole.h}px`} aria-hidden="true" />}
-    <div class="tourcard noprint" key={`${r.i}${r.end ?? ''}${now?.target}`} ref={ref} data-step={r.end ? 'end' : r.ids[r.i]} role="dialog" aria-labelledby="tour-title" aria-describedby="tour-text" tabIndex={-1} style={lay ? `left:${lay.x}px;top:${lay.y}px` : 'left:0;top:0;visibility:hidden'}
+    <div class="tourcard noprint" key={`${r.i}${r.end ?? ''}${now?.target}`} ref={ref} data-step={r.end ? 'end' : r.ids[r.i]} role="dialog" aria-labelledby="tour-title" aria-describedby="tour-count tour-text" tabIndex={-1} style={lay ? `left:${lay.x}px;top:${lay.y}px` : 'left:0;top:0;visibility:hidden'}
       onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}>
-      <div class="row between"><span class="small muted num">{r.end ? 'Finished' : tour ? `${r.i + 1} of ${r.ids.length}` : 'Here it is'}</span>{!r.end && <button class="link small" onClick={() => close()}>{tour ? 'Skip the tour' : 'Close'}</button>}</div>
+      <div class="row between"><span class="small muted num" id="tour-count">{r.end ? 'Finished' : tour ? `${r.i + 1} of ${r.ids.length}` : 'Here it is'}</span>{!r.end && <button class="link small" onClick={() => close()}>{tour ? 'Skip the tour' : 'Close'}</button>}</div>
       <h2 id="tour-title">{r.end ? 'That was the tour' : t.title}</h2><div class="stack" id="tour-text" style="gap:8px"><p>{r.lost ? 'This could not be opened just now. Choose something else, or try again later.' : now!.text}</p>{now?.said && <p class="note small">{now.said}</p>}{away && <p class="note warn small">This is not on the screen now. <button class="link" onClick={() => { if (now && boxOf(now.target)) bring(); else void show(r.i); }}>Show it again</button></p>}</div>
       <div class="row">{r.end ? <button class="btn go" onClick={() => close()}>Done</button> : tour ? <><button class="btn" disabled={r.i === 0} onClick={go(-1)}>Back</button><button class="btn go" onClick={go(1)}>{last ? 'Finish' : 'Next'}</button></>
         : <>{other ? <><button class="btn go" onClick={() => close()}>Back to where I was</button><button class="btn" onClick={() => close(true)}>Stay here</button></> : <button class="btn go" onClick={() => close()}>Done</button>}<button class="link small" onClick={openGuide}>Something else</button></>}</div>
