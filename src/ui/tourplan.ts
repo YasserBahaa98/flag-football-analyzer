@@ -33,7 +33,7 @@ const TOPICS = {
   replay: { label: 'Watch a play in 3D', title: 'Watch it in 3D', icon: 'replay', need: 'replay', places: ({ play }) => [{ page: 'replay', q: { play: play?.id }, at: [
     ['.stage.replay', 'Every play becomes a 3D replay. Use the play button under the field, and drag the grass to turn the view.']] }] },
   both: { label: 'See the video next to the replay', title: 'Video and replay together', icon: 'two', need: 'replay', places: ({ play }) => [{ page: 'replay', q: { play: play?.id }, at: [
-    [`${T('both')}, .view.two`, 'Press "Video side by side" to see the game video next to the replay. One play button runs both, at the same moment.']] }] },
+    [`${T('both')}, .stage.replay:has(> .view.two)`, 'Press "Video side by side" to see the game video next to the replay. One play button runs both, at the same moment.']] }] },
   whatif: { label: 'Try a "What if?"', title: 'What if?', icon: 'edit', need: 'replay', places: ({ play }) => [{ page: 'replay', q: { play: play?.id }, at: [
     ['.stage.replay > .view', 'Pause, drag a player somewhere else, then press "Play my version". "Back to the real play" shows what really happened again.']] }] },
   camera: { label: 'Look from another angle', title: 'Look from anywhere', icon: 'orbit', need: 'replay', places: ({ play, touch }) => [{ page: 'replay', q: { play: play?.id }, at: [
