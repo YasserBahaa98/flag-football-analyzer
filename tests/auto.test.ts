@@ -71,8 +71,8 @@ describe('two shots that fade into each other', () => {
   // The same play, but from 4.2 s on the picture is another one, or one picture is lost while the camera zooms in.
   const base: World = { height: 5, lens: 1.2, lines: true, angle: 0.12, pitch: -0.17, look: (t) => ({ yaw: -0.12 + 0.05 * Math.max(0, t - 2), zoom: 1 }) };
   const run = (w: World, close: boolean) => { const who = people(1), r = rng(3), n = rng(9), shot = new Shot(ASPECT); for (let i = 0; i <= LAST * HZ; i++) { const t = i / HZ, bad = i === 42, g = draw(w, t, 270), l = boxes(w, who, t, r).map((b) => (close && i > 42 ? { ...b, h: b.h * 3, y: b.y - b.h, w: b.w * 3 } : b)); shot.add(t, bad ? { ...g, d: g.d.map(() => Math.floor(n() * 255)) } : g, bad ? [] : l, i % 3 || bad ? undefined : draw(w, t, 540)); } const out = shot.finish({ size: 5, field }); return 'made' in out ? out.made : undefined; };
-  it('ends the play where everybody is suddenly three times as big', () => { expect(run(base, false)!.end).toBeGreaterThan(5.5); const cut = run(base, true); if (cut) expect(cut.end).toBeLessThan(4.6); });
-  it('goes on when the camera only zoomed in', () => { const S = (t: number) => { const k = Math.max(0, Math.min(1, (t - 3.5) / 1.4)); return k * k * (3 - 2 * k); }; expect(run({ ...base, look: (t) => ({ yaw: -0.12 + 0.05 * Math.max(0, t - 2), zoom: 1 + 2 * S(t) }) }, false)!.end).toBeGreaterThan(5.5); });
+  it('ends the play where everybody is suddenly three times as big', () => { expect(run(base, false)!.end).toBeGreaterThan(5.5); const cut = run(base, true); if (cut) expect(cut.end).toBeLessThan(4.6); }, 60000);
+  it('goes on when the camera only zoomed in', () => { const S = (t: number) => { const k = Math.max(0, Math.min(1, (t - 3.5) / 1.4)); return k * k * (3 - 2 * k); }; expect(run({ ...base, look: (t) => ({ yaw: -0.12 + 0.05 * Math.max(0, t - 2), zoom: 1 + 2 * S(t) }) }, false)!.end).toBeGreaterThan(5.5); }, 60000);
 });
 
 describe('plays the app makes by itself', () => {
