@@ -46,6 +46,7 @@ select.btn, select.in, label.f > select { appearance: none; padding-right: 32px;
 label.f { display: grid; gap: 4px; font-size: .88rem; font-weight: 500; color: var(--muted); min-width: 0; }
 label.f > select, label.f > input, label.f > textarea, .in { border: 1px solid var(--edge); border-radius: var(--r2); padding: 7px 11px; background-color: #fff; color: var(--ink); width: 100%; min-height: 40px; font-size: 1rem; font-weight: 400; }
 label.f > select, select.in { padding-right: 34px; }
+select.pick { max-width: 210px; text-overflow: ellipsis; }
 label.f > :is(select, input, textarea):hover, .in:hover { border-color: var(--turf); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .check { display: flex; gap: 8px; align-items: center; } .check input { width: 18px; height: 18px; accent-color: var(--turf); }

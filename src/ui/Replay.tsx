@@ -34,17 +34,23 @@ function rider(info: PlayInfo): string | undefined {
   return has(w?.id) ?? (w?.job === 'passer' ? has(play.passerId) : undefined) ?? has(play.targetId) ?? players[0]?.id;
 }
 
+/** The play last watched in each game, to come back to it. */
+const seen = new Map<string, string>();
+
 export function Replay({ q }: { q: URLSearchParams }) {
   const [both, setBoth] = useState(beside), swap = () => { if (saving) return; beside = !both; setBoth(beside); }, [facts, setFacts] = useState(details);
-  const proj = useStore(), turn = (p: Play) => proj.games.findIndex((g) => g.id === p.gameId), inOrder = (l: Play[]) => l.sort((a, b) => turn(a) - turn(b) || a.start - b.start), plays = inOrder(proj.plays.filter((p) => p.tracks.length && playInfo(proj, p).mapped));
-  const play = proj.plays.find((p) => p.id === q.get('play')) ?? plays[0];
+  const proj = useStore(), ready = proj.plays.filter((p) => p.tracks.length && playInfo(proj, p).mapped), of = (id: string) => ready.filter((p) => p.gameId === id).sort((a, b) => a.start - b.start), games = proj.games.filter((g) => ready.some((p) => p.gameId === g.id));
+  const play = proj.plays.find((p) => p.id === q.get('play')) ?? (games[0] && of(games[0].id)[0]);
   if (!play) return <><div class="top"><h1>Replay</h1></div><div class="panel empty"><Icon n="replay" s={44} /><h2>No plays to replay yet</h2><p>Choose a game video in the film room. The app finds the plays and builds the 3D replays by itself.</p><a class="btn go big" href={href('film')}>Go to the film room</a></div></>;
-  const info = playInfo(proj, play), ok = info.mapped && info.players.length > 0, order = plays.includes(play) ? plays.indexOf(play) : plays.filter((p) => turn(p) < turn(play) || (turn(p) === turn(play) && p.start < play.start)).length - 0.5, step = (d: number) => go('replay', { play: plays[d < 0 ? Math.ceil(order - 1) : Math.floor(order + 1)].id });
+  seen.set(play.gameId, play.id); const plays = of(play.gameId), list = plays.includes(play) ? plays : [...plays, play].sort((a, b) => a.start - b.start), choice = games.some((g) => g.id === play.gameId) ? games : proj.games.filter((g) => g.id === play.gameId || games.includes(g));
+  const open = (id: string) => { const l = of(id); go('replay', { play: (l.find((p) => p.id === seen.get(id)) ?? l[0]).id }); };
+  const info = playInfo(proj, play), ok = info.mapped && info.players.length > 0, order = plays.includes(play) ? plays.indexOf(play) : plays.filter((p) => p.start < play.start).length - 0.5, step = (d: number) => go('replay', { play: plays[d < 0 ? Math.ceil(order - 1) : Math.floor(order + 1)].id });
   return (
     <>
       <div class="top"><div class="row" style="flex-wrap:nowrap;min-width:0"><button class="btn sq" aria-label="Previous play" title="Previous play" disabled={order < 0.5} onClick={() => step(-1)}><Icon n="left" /></button><button class="btn sq" aria-label="Next play" title="Next play" disabled={order >= plays.length - 1 || !plays.length} onClick={() => step(1)}><Icon n="right" /></button>
         <div style="min-width:0;margin-left:6px"><h1>{playTitle(proj, play)}</h1><p class="muted small">{proj.games.find((g) => g.id === play.gameId)?.name} · {onBoard(play) && <span title="Read from the score board in the video">{onBoard(play)} · </span>}{outcome(proj, info)} <Success i={info} /></p></div></div>
-        <div class="row"><select class="in" aria-label="Choose play" value={play.id} onChange={(e) => go('replay', { play: e.currentTarget.value })}>{proj.games.map((g) => { const l = inOrder(proj.plays.filter((p) => p.gameId === g.id && (p === play || plays.includes(p)))); return l.length > 0 && <optgroup key={g.id} label={g.name}>{l.map((p) => <option key={p.id} value={p.id}>{playTitle(proj, p)}</option>)}</optgroup>; })}</select>
+        <div class="row">{choice.length > 1 && <select class="in pick" aria-label="Choose game" title="Choose a game" value={play.gameId} onChange={(e) => open(e.currentTarget.value)}>{choice.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>}
+          <select class="in pick" aria-label="Choose play" title="Choose a play of this game" value={play.id} onChange={(e) => go('replay', { play: e.currentTarget.value })}>{list.map((p) => <option key={p.id} value={p.id}>{playTitle(proj, p)}</option>)}</select>
           <a class="btn" href={href('film', { game: play.gameId, play: play.id })}><Icon n="film" />Film room</a>
           {ok && <><button class={`btn ${both ? 'on' : ''}`} aria-pressed={both} data-tour="both" title="Shows the real game video beside the replay (V)" onClick={swap}><Icon n="two" />Video side by side</button>{!both && <button class={`btn sq push2 ${facts ? 'on' : ''}`} aria-pressed={facts} aria-label="Details beside the field" title={facts ? 'Hide the details for a wider field' : 'Show the details beside the field'} onClick={() => { details = !facts; setFacts(details); }}><Icon n="panel" /></button>}</>}</div></div>
       {ok ? <Player key={play.id} proj={proj} info={withEnding(info, proj.field)} raw={play} focus={q.get('player') ?? undefined} both={both} swap={swap} facts={facts} />
