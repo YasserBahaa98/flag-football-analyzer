@@ -3,18 +3,19 @@ import { fieldMap } from './homography';
 import { at, between, burst, distance, smooth, topSpeed, YPS_TO_MPH, type Sample } from './motion';
 import { nameRoute, type Route } from './routes';
 import type { Play, Project, Pt, Side } from './types';
-import { unseenSpans, type Span } from './unseen';
+import { around, unseenSpans, type Look, type Span } from './unseen';
 import { viewMap } from './view';
 
 /** Position from the offence's point of view: depth past the line of scrimmage, and yards right of the middle. */
 export type Rel = { depth: number; right: number };
 
 export type PlayerInPlay = {
-  id: string; side: Side; path: Sample[]; /** When nobody saw them in the video. */ unseen?: Span[]; distance: number; top: number; burst: number;
+  id: string; side: Side; path: Sample[]; /** The path as it is drawn, when nobody can have been in a gap where a straight line would put them. Never used for numbers. */ shown?: Sample[]; /** When nobody saw them in the video. */ unseen?: Span[]; distance: number; top: number; burst: number;
   route?: Route; routePath?: Rel[]; breakDepth?: number;
   sepThrow?: number; sepCatch?: number; slowdown?: number;
 };
 export type PlayInfo = {
+  /** What the camera showed, when the app followed it. */ look?: Look;
   play: Play; mapped: boolean; los: number | null; losGuessed: boolean; players: PlayerInPlay[];
   rel: (p: Pt) => Rel; timeToThrow?: number;
   throwAt?: { depth: number; right: number };
@@ -42,6 +43,8 @@ export function playInfo(proj: Project, play: Play): PlayInfo {
   return info;
 }
 
+/** Did the app measure this play from the picture, and not from a field matched by hand? */
+const followed = (proj: Project, play: Play) => !!play.view && (!!play.cameraMoved || !fieldMap(proj.games.find((g) => g.id === play.gameId)?.mappings.find((m) => m.id === play.mappingId)));
 export function pathsOf(proj: Project, play: Play) {
   const game = proj.games.find((g) => g.id === play.gameId);
   const map = fieldMap(game?.mappings.find((m) => m.id === play.mappingId));
@@ -73,7 +76,7 @@ function build(proj: Project, play: Play): PlayInfo {
   }
   const zero = los ?? 0;
   const rel = (p: Pt): Rel => ({ depth: (p.x - zero) * play.dir, right: -(p.y - mid) * play.dir });
-  const info: PlayInfo = { ...base, mapped: true, los, losGuessed, rel };
+  const look = followed(proj, play) ? viewMap(play.view!).toImage : undefined, info: PlayInfo = { ...base, mapped: true, los, losGuessed, rel, look };
 
   const named = paths.filter((p) => p.track.side);
   const def = named.filter((p) => p.track.side !== play.offense);
@@ -88,7 +91,7 @@ function build(proj: Project, play: Play): PlayInfo {
   const isRun = play.result === 'run';
   info.players = named.map(({ track, path, line }) => {
     const live = between(path, snap, end + 0.3), id = track.playerId ?? track.id;
-    const p: PlayerInPlay = { id, side: track.side!, path, distance: distance(live), top: topSpeed(live) * YPS_TO_MPH, burst: burst(live), unseen: unseenSpans(track.points, line, !!play.auto) };
+    const unseen = unseenSpans(track.points, line, !!play.auto), p: PlayerInPlay = { id, side: track.side!, path, distance: distance(live), top: topSpeed(live) * YPS_TO_MPH, burst: burst(live), unseen }, drawn = look && around(path, unseen, look, proj.field); if (drawn && drawn !== path) p.shown = drawn;
     if (track.side === play.offense && !isRun && id !== play.passerId && los !== null) {
       const stop = m.catch ?? (m.throw !== undefined ? Math.min(m.throw + 0.8, play.end) : play.end);
       const r = between(path, snap, stop);

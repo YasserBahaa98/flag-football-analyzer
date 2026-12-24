@@ -322,7 +322,7 @@ function TagStep({ proj, play, source, select }: { proj: Project; play: Play; so
   const info = playInfo(proj, play), inside = useWithin(source, play);
   return (
     <div class="stack">
-      <div class="row between"><Seg label="Whose ball" value={play.offense} options={[['us', 'Our ball'], ['them', 'Their ball']]} onChange={(v) => set((p) => { if (p.offense === v) return; if (p.auto) flipPlay(p); else { p.offense = v; p.passerId = undefined; } p.targetId = p.pullerId = undefined; p.missedPullIds = []; })} />
+      <div class="row between"><Seg label="Whose ball" value={play.offense} options={[['us', 'Our ball'], ['them', 'Their ball']]} onChange={(v) => set((p) => { if (p.offense === v) return; if (p.auto) flipPlay(p); else { p.offense = v; p.passerId = undefined; } p.targetId = p.takerId = p.pullerId = undefined; p.missedPullIds = []; })} />
         <Seg label="Direction of attack" value={String(play.dir)} options={[['-1', '← Going'], ['1', 'Going →']]} onChange={(v) => set((p) => { p.dir = Number(v) as 1 | -1; })} /></div>
       <div class="grid2"><label class="f">Down<select value={play.down ?? ''} onChange={(e) => { const v = num(e.currentTarget.value); set((p) => { p.down = v; }); }}><option value="">Not set</option>{[1, 2, 3, 4].map((d) => <option key={d} value={d}>{['1st', '2nd', '3rd', '4th'][d - 1]}</option>)}</select></label>
         <label class="f">Yards to go<input type="number" min="1" max="60" value={play.toGo ?? ''} onChange={(e) => { const v = num(e.currentTarget.value); set((p) => { p.toGo = v; }); }} /></label></div>

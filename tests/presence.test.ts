@@ -4,7 +4,7 @@ import { cutShirts } from '../src/auto/people';
 import { pyramid } from '../src/auto/flow';
 import { CameraFollower } from '../src/auto/view';
 import { smooth } from '../src/core/motion';
-import { isUnseen, missed, parts, standIn, unseenSpans } from '../src/core/unseen';
+import { around, isUnseen, missed, parts, standIn, unseenSpans } from '../src/core/unseen';
 import { ASPECT, ground, poseOf, rng, type World } from './world';
 import { toPicture } from '../src/auto/ground';
 
@@ -51,5 +51,20 @@ describe('what the replay shows while nobody sees a player', () => {
     const path = smooth(pts(() => 'ai')), s = standIn(path, -2, 6, field), end = s[s.length - 1]; expect([s[0].t, end.t]).toEqual([-2, 6]); expect(end.speed).toBe(0); expect(end.x - path[path.length - 1].x).toBeCloseTo(1.25, 1);
     for (let i = 1; i < s.length; i++) expect(s[i].t).toBeGreaterThan(s[i - 1].t);
     const out = standIn(smooth(pts(() => 'ai', (t) => 54.8 + 5 * t)), 0, 6, field); expect(out[out.length - 1].x).toBeLessThanOrEqual(70);
+  });
+});
+
+describe('Nobody stands where the camera sees no one', () => {
+  // The picture shows 30 yards. It stays put for two seconds and then moves on at 6 yards a second.
+  const field = { length: 70, width: 25, endzone: 10 }, left = (t: number) => 10 + 6 * Math.max(0, t - 2), look = (p: { x: number; y: number }, t: number) => ({ x: (p.x - left(t)) / 30, y: 0.6 }), line = (from: number, to: number, x: (t: number) => number) => smooth(Array.from({ length: Math.round((to - from) * 10) + 1 }, (_, i) => ({ t: from + i / 10, x: x(from + i / 10), y: 10 })));
+  const seen = (l: { t: number; x: number; y: number }[], from: number) => l.filter((q) => q.t > from && look(q, q.t).x > 0.01 && look(q, q.t).x < 0.99);
+  it('keeps somebody who ran out ahead of the camera ahead of it', () => {
+    const path = line(0, 1.5, (t) => 33 + 5 * t), old = standIn(path, 0, 6, field), now = standIn(path, 0, 6, field, look); expect(seen(old, 2.6).length + (look(old[old.length - 1], 4).x < 0.99 ? 1 : 0)).toBeGreaterThan(0);
+    expect(seen(now, 2.6)).toEqual([]); expect(Math.max(...now.map((q) => q.speed))).toBeLessThan(10); expect(now[now.length - 1].x).toBeLessThanOrEqual(field.length); for (let i = 1; i < now.length; i++) expect(now[i].t).toBeGreaterThan(now[i - 1].t);
+  });
+  it('never pushes anybody off the pitch', () => { const wide = (p: { x: number; y: number }, t: number) => ({ x: (p.x - 9 * Math.max(0, t - 2) - 20) / 42, y: 0.6 }), out = standIn(line(0, 1.5, (t) => 56 + 4 * t), 0, 6, field, wide); expect(Math.max(...out.map((q) => q.x))).toBeLessThanOrEqual(70); });
+  it('leaves somebody alone who was lost in the middle of the picture', () => { const path = line(0, 1.5, () => 25); expect(standIn(path, 0, 2.5, field, look)).toEqual(standIn(path, 0, 2.5, field)); });
+  it('goes round what the camera shows between two sightings, and meets both of them', () => {
+    const path = line(0, 6, (t) => 41 + 6.5 * Math.max(0, t - 2.5)), out = around(path, [[0.5, 5.5]], look, field), at = (t: number) => out.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)); expect(at(0.5).x).toBeCloseTo(41, 1); expect(at(5.5).x).toBeCloseTo(60.5, 1); expect(seen(path.filter((q) => q.t < 5), 2.6).length).toBeGreaterThan(5); expect(seen(out.filter((q) => q.t < 5), 2.6)).toEqual([]);
   });
 });

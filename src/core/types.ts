@@ -44,7 +44,7 @@ export type Play = {
   offense: Side; dir: 1 | -1;
   down?: number; toGo?: number; formation?: string; call?: string; look?: string;
   result?: Result; gain?: number; touchdown?: boolean;
-  passerId?: string; targetId?: string; pullerId?: string; missedPullIds?: string[];
+  passerId?: string; targetId?: string; /** The defender who caught an intercepted pass, once a person has said so. */ takerId?: string; pullerId?: string; missedPullIds?: string[];
   moments: Partial<Record<Moment, number>>;
   losX?: number;
   mappingId?: string;

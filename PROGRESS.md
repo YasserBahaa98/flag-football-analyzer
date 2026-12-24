@@ -30,7 +30,7 @@ The search for the ball on a real graphics card (it failed on the first one trie
 ## Next, in order
 1. Run it on the team's own video. On a second game about half of the plays were fully right; the goal is 90 %. Every new score needs footage nobody has looked at.
 2. Get a new speed report from the computer with a graphics card, and one from a full game.
-3. Tell who came down with the ball when two players jump for it, tell dropped passes from caught ones, and get the flag pull right more often. These are the most common mistakes now (README.md has the counts).
+3. Read the score board when the video has one: a catch in the end zone without a change in the score was a drop. Tell who came down with the ball when two players jump for it (the replay asks for now), tell dropped passes from caught ones, and get the flag pull right more often. These are the most common mistakes now (README.md has the counts).
 4. Follow players better when they come back into the picture: the pieces are found for 96 % of the moments, but only 87 % end up with the right player. Then, a mask per player where two of them cross.
 5. Check yards against 5 or more cones at measured spots.
 5. Watch a coach use it without help, and fix where they get stuck.

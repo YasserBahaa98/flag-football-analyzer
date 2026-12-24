@@ -34,7 +34,9 @@ function whose(c: number[], c0: number[], c1: number[]): 0 | 1 | undefined {
   const flat = (q: number[]) => { const l = ((q[0] + q[1] + q[2]) / 3) * (2 / 3); return q.map((v) => (v - l) / 255); }, hue = (q: number[]) => { const m = (q[0] + q[1] + q[2]) / 3 || 1; return [(q[0] - q[1]) / m, (q[1] - q[2]) / m]; };
   const along = (p: number[], a: number[], b: number[]) => { let n = 0, d = 0; p.forEach((v, k) => { n += (v - a[k]) * (b[k] - a[k]); d += (b[k] - a[k]) ** 2; }); return { u: d ? n / d : 0.5, d: Math.sqrt(d) }; };
   const x = along(flat(c), flat(c0), flat(c1)), y = along(hue(c), hue(c0), hue(c1)), u = y.d > 0.2 ? (x.u + y.u) / 2 : x.u;
-  return Math.abs(u - 0.5) < 0.06 || Math.min(shirtGap(c, c0), shirtGap(c, c1)) > x.d ? undefined : u < 0.5 ? 0 : 1;
+  // In the sun or close to the camera a shirt has more of its colour than it usually shows: further out in the same direction, not off to the side.
+  const over = Math.max(-x.u, x.u - 1, 0), near = Math.min(shirtGap(c, c0), shirtGap(c, c1)), strong = y.d > 0.2 && over > 0 && over < 1.5 && near ** 2 - (over * x.d) ** 2 < (0.6 * x.d) ** 2;
+  return Math.abs(u - 0.5) < 0.06 || (near > x.d && !strong) ? undefined : u < 0.5 ? 0 : 1;
 }
 
 /** The shirt someone wore around the snap. Later on, two people who cross may swap places in what was followed. */

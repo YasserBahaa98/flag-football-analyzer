@@ -113,6 +113,10 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **Teams by shirt.** Red and navy are about equally dark, so comparing brightness split the teams wrongly. Colour now counts for more than brightness, and each team gets its best five by shirt and side of the line.
 
+**Nobody stands where the camera sees no one.** A player who runs out of the picture used to wait where they were last seen, also when the camera turned there and showed grass. Now they are kept just outside the picture, no faster than people run, and meet the place where they are seen again. Measured on 67 players who left and came back in two matches: the typical (median) distance between where the replay had them and where they turned up went from 6.3 to 3.8 yards. Somebody lost in the middle of the picture is left alone, because they are mostly hidden behind another player.
+
+**The replay asks when the film cannot tell.** In a contested catch both players fit the flight of the ball to within half a yard. A coach sees it at a glance, so one question with buttons is better than a guess. It is asked once, can be undone, and the answer stays when the video is gone through again.
+
 **The ball is shown only while there is something to go by.** It flies from the centre to the quarterback, and from there as the app read it from the video. Where the app did not look for the ball, it is hidden after 2.5 seconds unless a throw, catch or run is marked.
 
 **A second copy of the video is opened for the work**, so the one on screen stays free to use.

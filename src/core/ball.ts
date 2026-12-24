@@ -13,7 +13,7 @@ export const HOLD = 2.5;
 const TOSS = 19; // how fast a snap or an ordinary pass flies, in yards per second
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), far = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 /** Where a player is. Someone who comes into the picture a moment later stands where they were first seen; after leaving it they are not followed any further. */
-const pos = (i: PlayInfo, id: string | undefined, t: number, before = 1.2, after = 0.35) => { const q = i.players.find((k) => k.id === id)?.path; return q?.length && t > q[0].t - before && t < q[q.length - 1].t + after ? at(q, t, Math.max(before, after)) : null; };
+const pos = (i: PlayInfo, id: string | undefined, t: number, before = 1.2, after = 0.35) => { const p = i.players.find((k) => k.id === id), q = p?.shown ?? p?.path; return q?.length && t > q[0].t - before && t < q[q.length - 1].t + after ? at(q, t, Math.max(before, after)) : null; };
 
 /** The moments the ball follows. A catch that was marked without its throw gets a throw at an ordinary speed (`thrown` is then a guess). */
 export type Course = { spot: Pt; centre?: string; got: number; thrown?: number; land?: number; /** When and until when the ball is handed over in a run. */ hand?: [number, number] };
@@ -80,7 +80,7 @@ export function ballGone(i: PlayInfo, t: number, f: Field): Gone | null {
 
 /** Who intercepted the pass: the one the app saw the ball fly to, or else the defender next to the receiver it was meant for. */
 export function interceptor(i: PlayInfo, land: number): string | undefined {
-  const p = i.play, s = p.auto?.saw, id = s?.takerId, same = p.result === s?.result && p.moments.throw === s?.throw && p.moments.catch === s?.catch;
+  const p = i.play, s = p.auto?.saw, id = p.takerId ?? s?.takerId, same = !!p.takerId || (p.result === s?.result && p.moments.throw === s?.throw && p.moments.catch === s?.catch);
   // Whoever the pass was meant for says nothing about who caught it. But it has to be somebody of the other team who is there.
   return id && same && i.players.some((q) => q.id === id && id !== p.passerId && q.side !== p.offense && at(q.path, land)) ? id : nearestOpponent(i, p.targetId, land);
 }

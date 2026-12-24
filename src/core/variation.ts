@@ -5,7 +5,7 @@ import type { PlayInfo, PlayerInPlay } from './analyze';
 import { ballAt, ballGone } from './ball';
 import { at, between, YPS_TO_MPH, type Sample } from './motion';
 import type { Field, Pt } from './types';
-import { standIn } from './unseen';
+import { everywhere, standIn } from './unseen';
 
 /** `real`: as it happened. `hold`: whoever has it keeps it. Otherwise a pass to that player. */
 export type BallPlan = 'real' | 'hold' | { to: string };
@@ -68,8 +68,9 @@ const pace = (p: PlayerInPlay) => Math.max(5, Math.min(8.5, (p.top / YPS_TO_MPH)
 export function whatIf(c: Change, field: Field): PlayInfo {
   const { base } = c, { play } = base, t0 = forkTime(c), m = play.moments, { holder, canPass } = ballChoice(base, t0, field);
   const moved = new Set(Object.keys(c.moves).filter((id) => c.moves[id].length)), done = new Map<string, number>();
-  const players = base.players.map((p): PlayerInPlay => {
-    const past = between(p.path, -Infinity, t0 - DT / 2), s = at(p.path, t0, 99)!;
+  // They start from where the replay shows them, also when nobody saw them.
+  const players = base.players.map((q) => ({ ...q, shown: undefined, path: everywhere(base, q, field).filter((s) => s.t > (q.path[0]?.t ?? 0) - 0.01) })).map((p): PlayerInPlay => {
+    const past = between(p.path, -Infinity, t0 - DT / 2), s = at(everywhere(base, base.players.find((q) => q.id === p.id)!, field), t0, 99)!;
     let next: { t: number; x: number; y: number }[];
     if (moved.has(p.id)) next = runLine(tidy(s, c.moves[p.id]), t0, s.speed, pace(p));
     else if (c.others === 'stay') { const v = s.speed, stop = (v * v) / (2 * BRAKE); next = v > 0.8 ? runLine([s, { x: s.x + (s.vx / v) * stop, y: s.y + (s.vy / v) * stop }], t0, v, v) : [{ t: t0, x: s.x, y: s.y }]; }
@@ -96,12 +97,12 @@ export function whatIf(c: Change, field: Field): PlayInfo {
   next.end = Math.min(t0 + 15, keepsReal ? Math.max(play.end, last) : last);
   // Nobody disappears: players wait where they are once their path runs out.
   for (const p of players) p.path = standIn(p.path, p.path[0]?.t ?? 0, next.end, field);
-  return { ...base, play: next, players, open: undefined, throwAt: undefined, yac: undefined };
+  return { ...base, look: undefined, play: next, players, open: undefined, throwAt: undefined, yac: undefined };
 }
 
 /** How far a drawn line is and roughly how long this player needs for it. */
-export function effort(c: Change, id: string): { yards: number; seconds: number } | null {
-  const p = c.base.players.find((q) => q.id === id), s = p && at(p.path, forkTime(c), 99); if (!p || !s || !c.moves[id]?.length) return null;
+export function effort(c: Change, id: string, field: Field): { yards: number; seconds: number } | null {
+  const p = c.base.players.find((q) => q.id === id), s = p && at(everywhere(c.base, p, field), forkTime(c), 99); if (!p || !s || !c.moves[id]?.length) return null;
   const line = tidy(s, c.moves[id]), run = runLine(line, 0, s.speed, pace(p));
   return { yards: line.reduce((n, q, i) => (i ? n + gone(q, line[i - 1]) : 0), 0), seconds: run[run.length - 1].t };
 }

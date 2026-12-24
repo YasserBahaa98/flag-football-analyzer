@@ -8,7 +8,7 @@ import { cycleLength, gait, stepAt, type Step } from '../core/gait';
 import { at, between, type Sample } from '../core/motion';
 import { apart, duels, runnerAt, type Duel, type Shift } from '../core/duel';
 import type { Field, Project, Pt } from '../core/types';
-import { isUnseen, parts, standIn } from '../core/unseen';
+import { everywhere, isUnseen, parts } from '../core/unseen';
 import { glide, type Stand } from './glide';
 import { Figure, football, KITS, type Pose } from './figure';
 import { rail, type Rail } from './rail';
@@ -199,7 +199,7 @@ export class Scene3D {
       // Defenders keep their eyes on the ball and backpedal until they have to run: until the pass is thrown, or bit by bit from one to
       // three seconds after the snap when no pass was marked. A fixed moment would make all of them turn around at once.
       const thrown = m.throw ?? m.catch, end = (t: number) => (thrown !== undefined ? +(t >= thrown) : clamp((t - snap - 1) / 2));
-      a.shown = standIn(p.path, play.start, play.end, f); a.steps = gait(a.shown, watch(p), (t) => { const k = end(t); return !offence ? [mix(3.2, 0.8, k), mix(5.6, 2.2, k)] : p.id === play.passerId ? [3.5, 5.5] : [0.8, 2.2]; });
+      a.shown = everywhere(info, p, f); a.steps = gait(a.shown, watch(p), (t) => { const k = end(t); return !offence ? [mix(3.2, 0.8, k), mix(5.6, 2.2, k)] : p.id === play.passerId ? [3.5, 5.5] : [0.8, 2.2]; });
     }
     this.rail = rail(info, this.actors.map((a) => a.shown), f); this.empty(this.air); this.flight = null; this.duels = duels(info, f); this.aside = apart(this.actors.map((a) => a.shown), play.start, play.end); this.airPath(snap); this.signUp(); this.dirty = true;
   }
