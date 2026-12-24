@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { PlayInfo, PlayerInPlay } from '../core/analyze';
-import { ballAt, course, nearestOpponent, spaceAt, type Ball } from '../core/ball';
+import { ballAt, course, interceptor, spaceAt, type Ball } from '../core/ball';
 import { GAP, sharpness } from '../core/care';
 import { calm } from '../core/line';
 import { cycleLength, gait, stepAt, type Step } from '../core/gait';
@@ -339,7 +339,7 @@ export class Scene3D {
     const { info } = this, p = info.play, m = this.marks(), f = this.field, snap = m.snap ?? p.start, start = course(info, f), ball = ballAt(info, t, f), land = m.catch ?? (m.throw !== undefined ? m.throw + 0.9 : undefined);
     const ballPos = ball && this.spot(ball, ball.z);
     if (ballPos && ball!.k !== undefined && this.flight) ballPos.addScaledVector(this.flight.a, 1 - ball!.k!);
-    const catcher = p.result === 'interception' && land !== undefined ? nearestOpponent(info, p.targetId, land) : p.targetId;
+    const catcher = p.result === 'interception' && land !== undefined ? interceptor(info, land) : p.targetId;
     const pulled = m.pull !== undefined && t >= m.pull, pull = this.duels.find((d) => d.kind === 'pull'), runner = pull?.on, scored = this.scored(); let grabbed: T.Vector3 | null = null;
     const center = start?.centre && this.actors.find((a) => a.p.id === start.centre);
     let held: T.Vector3 | null = null, aim: T.Vector3 | null = null;

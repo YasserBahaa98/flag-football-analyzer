@@ -109,6 +109,15 @@ it('tells a dropped ball from a caught one', () => {
   }
 });
 
+it('believes in an interception when the defender runs the ball back, not when he goes after the receiver', () => {
+  // The ball comes down between the two, so its path alone cannot tell who has it.
+  const l = film([SNAPPED, { by: QB, to: 2, at: 4.1, land: 5.2 }], 21), down = { x: Math.cos(w.angle), y: Math.sin(w.angle) }, look = flights(moving(l), ASPECT), o = { snap: SNAP + 0.15, end: 6.4, height: w.height, down };
+  const back = (v: number) => hands.map((h, i) => (i !== 5 ? h : { ...h, line: h.line.map((q) => (q.t < 5.4 ? q : { ...q, x: q.x - down.x * v * (q.t - 5.4), y: q.y - down.y * v * (q.t - 5.4) })) }));
+  expect(readBall(look, hands, o)).toMatchObject({ result: 'complete', target: 2 }); expect(readBall(look, back(12), o)).toMatchObject({ result: 'interception', taker: 5 });
+  // He charges, misses and runs past, while the receiver goes on with the ball.
+  const goes = back(12).map((h, i) => (i !== 2 ? h : { ...h, line: h.line.map((q) => (q.t < 5.4 ? q : { ...q, x: q.x + down.x * 3 * (q.t - 5.4), y: q.y + down.y * 3 * (q.t - 5.4) })) })); expect(readBall(look, goes, o)).toMatchObject({ result: 'complete', target: 2 });
+});
+
 it('takes the pass from behind the line for the throw, not what the ball does after the catch, and says which readings are sure', () => {
   const at = place(CENTRE, SNAP), way = { x: Math.cos(w.angle), y: Math.sin(w.angle) }, see = (t: Toss[], seed: number) => readBall(flights(moving(film(t, seed)), ASPECT), hands, { snap: SNAP + 0.15, end: 6.4, height: w.height, down: way, line: at });
   for (const seed of [31, 32, 33]) {

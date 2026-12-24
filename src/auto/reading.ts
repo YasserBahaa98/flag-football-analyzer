@@ -48,8 +48,12 @@ function lastRun(speeds: number[][], b: number): number {
   return Math.min(n, end);
 }
 
+/** A camera that turns faster than this, in radians a second, follows a ball in the air. */
+const RACES = 0.35;
+/** And no ball is in the air for longer than this, in steps of a tenth of a second. */
+const ALOFT = 35;
 /** `across` is the direction of the yard lines when paint shows it; `size` is the most players a side. */
-export function readPlay(paths: Path[], from: number, to: number, opt: { across?: number; /** Paint runs this way or square to it, but which is not known. */ square?: number; /** The sidelines, as distances from the camera along `across`. */ pitch?: { across: Pt; near: number; far: number }; size: number; width: number; height: number; lens: number; /** Was this place on the ground in the picture then? */ inView?: (g: Pt, t: number) => boolean; /** Fills the time someone was away. */ bridge?: (p: Path) => Path }): Reading | null {
+export function readPlay(paths: Path[], from: number, to: number, opt: { across?: number; /** Paint runs this way or square to it, but which is not known. */ square?: number; /** The sidelines, as distances from the camera along `across`. */ pitch?: { across: Pt; near: number; far: number }; size: number; width: number; height: number; lens: number; /** Was this place on the ground in the picture then? */ inView?: (g: Pt, t: number) => boolean; /** How fast the camera turns then, in radians a second. */ turn?: (t: number) => number; /** Fills the time someone was away. */ bridge?: (p: Path) => Path }): Reading | null {
   const all = paths.filter((p) => p.pts[p.pts.length - 1].t - p.pts[0].t > 1).map((path) => ({ path, line: smooth(path.pts.map((q) => ({ t: q.t, ...q.g }))) }));
   /** How shaky a place that far from a camera that low is, in yards. */
   const shaky = (q: Pt) => ((q.x * q.x + q.y * q.y) / (opt.lens * opt.height)) * 0.0035;
@@ -61,8 +65,12 @@ export function readPlay(paths: Path[], from: number, to: number, opt: { across?
   const runs = speeds.map((s) => s.filter((v) => v > 2.6).length * step), movers = all.map((_, i) => i).filter((i) => runs[i] > 0.5); if (movers.length < 4) return null;
   const busy = Array.from({ length: n }, (_, i) => movers.filter((m) => speeds[m][i] > 2.6).length), smoothBusy = busy.map((_, i) => { const l = busy.slice(Math.max(0, i - 2), i + 3); return l.reduce((a, b) => a + b, 0) / l.length; });
   // The play is the stretch with the most running in its first three seconds. After a long pass a few people can jog about for longer than the play took.
+  // A camera that zooms in on the passer leaves most people out, so then it counts how many of those left still run. And while it races after a
+  // long throw hardly anybody can be seen, but the ball is in the air: the play is on, and goes on for a moment, because then comes the catch.
+  const sees = Array.from({ length: n }, (_, i) => { const t = from + i * step; return all.filter((a) => a.path.pts.some((p) => p.score > 0 && Math.abs(p.t - t) < 0.1)).length; }), most = Math.max(...sees);
+  const races = Array.from({ length: n }, (_, i) => !!opt.turn && sees[i] < most * 0.75 && [-2, -1, 0, 1, 2].reduce((a, k) => a + opt.turn!(from + (i + k) * step), 0) / 5 > RACES), few = (i: number) => (sees[i] < most * 0.6 && smoothBusy[i] >= 1.6 && smoothBusy[i] >= sees[i] * 0.35);
   const peak = Math.max(...smoothBusy), level = Math.max(2, peak * 0.4); let best = { a: 0, b: 0, s: 0 };
-  for (let i = 0; i < n;) { if (smoothBusy[i] < level) { i++; continue; } let j = i, s = 0, gap = 0; for (; j < n && gap < 8; j++) { if (smoothBusy[j] >= level) { gap = 0; if (j - i < 30) s += smoothBusy[j]; } else gap++; } if (s > best.s) best = { a: i, b: j - gap, s }; i = j + 1; }
+  for (let i = 0; i < n;) { if (smoothBusy[i] < level) { i++; continue; } let j = i, s = 0, gap = 0, air = 0; for (; j < n && gap < (sees[j] < most * 0.5 ? 14 : 8); j++) { if (smoothBusy[j] >= level) { gap = air = 0; if (j - i < 30) s += smoothBusy[j]; } else if (races[j] && air++ < ALOFT) gap = -5; else if (few(j)) gap = 0; else gap++; } if (s > best.s) best = { a: i, b: Math.min(n - 1, j - Math.max(0, gap)), s }; i = j + 1; }
   // The snap is when that stretch began: walk back to where people were last standing.
   let i = best.a; while (i > 0 && movers.filter((m) => speeds[m][i] > 1.5).length > Math.max(2, movers.length * 0.22)) i--;
   const calm = Array.from({ length: Math.min(8, i) }, (_, k) => smoothBusy[i - 1 - k]).every((v) => v < level * 0.6), snap = from + i * step, end = Math.min(to, from + lastRun(movers.map((m) => speeds[m]), best.b) * step + 0.3), t1 = Math.min(end, snap + 1.8);

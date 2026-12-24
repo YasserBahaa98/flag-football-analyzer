@@ -56,7 +56,7 @@ export function ballAt(i: PlayInfo, t: number, f: Field): Ball | null {
     return p.result === 'sack' || p.auto?.saw || t < m.snap! + HOLD ? passer : null;
   }
   if (t < c.thrown) return passer;
-  const land = c.land!, taker = p.result === 'interception' ? nearestOpponent(i, p.targetId, land) ?? p.targetId : p.targetId, caught = p.result !== 'incomplete' && (m.catch !== undefined || p.result === 'interception' || p.result === 'complete');
+  const land = c.land!, taker = p.result === 'interception' ? interceptor(i, land) ?? p.targetId : p.targetId, caught = p.result !== 'incomplete' && (m.catch !== undefined || p.result === 'interception' || p.result === 'complete');
   const from = pos(i, p.passerId, c.thrown, 1.2, 1.5), to = pos(i, taker, land, 1.2, 1);
   if (!from || !to) return caught && t >= land ? held(taker) : null;
   if (t < land) {
@@ -78,6 +78,12 @@ export function ballGone(i: PlayInfo, t: number, f: Field): Gone | null {
   return c.thrown !== undefined && t >= c.thrown && !i.players.some((q) => q.id === p.targetId) ? 'target' : 'away';
 }
 
+/** Who intercepted the pass: the one the app saw the ball fly to, or else the defender next to the receiver it was meant for. */
+export function interceptor(i: PlayInfo, land: number): string | undefined {
+  const p = i.play, s = p.auto?.saw, id = s?.takerId, same = p.result === s?.result && p.moments.throw === s?.throw && p.moments.catch === s?.catch;
+  // Whoever the pass was meant for says nothing about who caught it. But it has to be somebody of the other team who is there.
+  return id && same && i.players.some((q) => q.id === id && id !== p.passerId && q.side !== p.offense && at(q.path, land)) ? id : nearestOpponent(i, p.targetId, land);
+}
 export function nearestOpponent(i: PlayInfo, id: string | undefined, t: number): string | undefined {
   const me = i.players.find((p) => p.id === id), a = me && at(me.path, t);
   if (!a) return undefined;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { invalidate, playInfo } from '../src/core/analyze';
+import { ballAt } from '../src/core/ball';
+import { giveName, join, split } from '../src/core/again';
 import { emptyProject, type Game, type Play } from '../src/core/types';
 import { poseAt, viewMap } from '../src/core/view';
 import { Shot, type Made } from '../src/auto/make';
@@ -65,6 +67,14 @@ const made = (over: Partial<Made> = {}): Made => ({
   view: { method: 'lines', aspect: ASPECT, height: 5, from: { x: 0, y: 20 }, at: { x: 35, y: 12.5 }, along: { x: 1, y: 0 }, poses: [{ t: 0, r: [1, 0, 0, 0, 0.98, -0.198997, 0, 0.198997, 0.98].map((v, i) => (i === 5 ? -v * -1 : v)), f: 1.2 }, { t: 10, r: [1, 0, 0, 0, 0.98, -0.198997, 0, 0.198997, 0.98], f: 1.4 }] },
   tracks: [0, 1, 2, 3].map((i) => ({ offence: i < 2, passer: i === 0, points: Array.from({ length: 30 }, (_, k) => ({ t: 1 + k / 6, x: 0.3 + i * 0.1 + k * 0.004, y: 0.6 + i * 0.05, by: 'ai' as const })) })), ...over,
 });
+describe('two shots that fade into each other', () => {
+  // The same play, but from 4.2 s on the picture is another one, or one picture is lost while the camera zooms in.
+  const base: World = { height: 5, lens: 1.2, lines: true, angle: 0.12, pitch: -0.17, look: (t) => ({ yaw: -0.12 + 0.05 * Math.max(0, t - 2), zoom: 1 }) };
+  const run = (w: World, close: boolean) => { const who = people(1), r = rng(3), n = rng(9), shot = new Shot(ASPECT); for (let i = 0; i <= LAST * HZ; i++) { const t = i / HZ, bad = i === 42, g = draw(w, t, 270), l = boxes(w, who, t, r).map((b) => (close && i > 42 ? { ...b, h: b.h * 3, y: b.y - b.h, w: b.w * 3 } : b)); shot.add(t, bad ? { ...g, d: g.d.map(() => Math.floor(n() * 255)) } : g, bad ? [] : l, i % 3 || bad ? undefined : draw(w, t, 540)); } const out = shot.finish({ size: 5, field }); return 'made' in out ? out.made : undefined; };
+  it('ends the play where everybody is suddenly three times as big', () => { expect(run(base, false)!.end).toBeGreaterThan(5.5); const cut = run(base, true); if (cut) expect(cut.end).toBeLessThan(4.6); });
+  it('goes on when the camera only zoomed in', () => { const S = (t: number) => { const k = Math.max(0, Math.min(1, (t - 3.5) / 1.4)); return k * k * (3 - 2 * k); }; expect(run({ ...base, look: (t) => ({ yaw: -0.12 + 0.05 * Math.max(0, t - 2), zoom: 1 + 2 * S(t) }) }, false)!.end).toBeGreaterThan(5.5); });
+});
+
 describe('plays the app makes by itself', () => {
   it('turns field positions into the picture and back at any moment, also between looks', () => {
     const v = made().view, m = viewMap(v);
@@ -74,6 +84,25 @@ describe('plays the app makes by itself', () => {
   it('counts as measured, so it can be replayed, even though the camera moved', () => {
     const p = emptyProject(), g: Game = { id: 'g', name: '', date: '', opponent: '', mappings: [] }; p.games.push(g); const play = toPlay(made(), g); play.cameraMoved = true; p.plays.push(play); invalidate();
     const i = playInfo(p, play); expect(i.mapped).toBe(true); expect(i.players.length).toBe(4); expect(i.los).toBe(35); expect(play.tracks.find((t) => t.id === play.passerId)).toBe(play.tracks[0]);
+  });
+  it('gives an intercepted ball to the defender it flew to, not to the one next to the receiver', () => {
+    // 2 stands right beside the receiver, 3 is further off and has the ball.
+    const g: Game = { id: 'g', name: '', date: '', opponent: '', mappings: [] }, m = made({ ball: { throw: 3, catch: 4, result: 'interception' } }); m.tracks[1].target = true; const by = (taker?: number) => { const q = structuredClone(m); if (taker !== undefined) q.tracks[taker].taker = true; const p = emptyProject(), play = toPlay(q, g); p.games = [g]; p.plays = [play]; invalidate(); const i = playInfo(p, play), at = () => play.tracks.findIndex((t) => (t.playerId ?? t.id) === ballAt(playInfo(p, play), 4.3, p.field)?.by); expect(i.mapped).toBe(true); return { play, at }; };
+    expect(by().at()).toBe(2); const seen = by(3); expect(seen.at()).toBe(3); expect('taker' in seen.play.tracks[3]).toBe(false);
+    // It stays right when they get a name, and is forgotten when somebody corrects the throw.
+    giveName(seen.play, seen.play.tracks[3], 'anna'); invalidate(); expect(seen.play.auto!.saw!.takerId).toBe('anna'); expect(seen.at()).toBe(3); seen.play.moments.catch = 4.1; invalidate(); expect(seen.at()).toBe(2);
+  });
+  it('keeps an intercepted ball with the right defender while somebody tidies up the players', () => {
+    const g: Game = { id: 'g', name: '', date: '', opponent: '', mappings: [] }, open = () => { const m = made({ ball: { throw: 3, catch: 4, result: 'interception' } }); m.tracks[1].target = true; m.tracks[3].taker = true; const p = emptyProject(), play = toPlay(m, g); p.games = [g]; p.plays = [play]; const has = () => { invalidate(); return ballAt(playInfo(p, play), 4.3, p.field)?.by; }; return { play, has, k: play.tracks }; };
+    // Cut in two before the catch: the second half has the ball, not nobody.
+    const a = open(); split(a.play, a.k[3], 3.4, 'later'); expect(a.has()).toBe('later');
+    const b = open(); split(b.play, b.k[3], 5, 'later'); expect(b.has()).toBe(b.k[3].id);
+    // Two pieces of one person, joined either way round, with and without a name.
+    for (const [name, way] of [[undefined, 0], [undefined, 1], ['anna', 0], ['anna', 1]] as const) { const c = open(); split(c.play, c.k[3], 5, 'later'); const later = c.play.tracks.find((t) => t.id === 'later')!; if (name) giveName(c.play, later, name); const [k, o] = way ? [later, c.k[3]] : [c.k[3], later]; join(c.play, k, o); expect(c.play.tracks).toHaveLength(4); expect(c.has()).toBe(name ?? k.id); expect(k.points).toHaveLength(30); }
+    // Whoever the pass was meant for is another question. But nobody intercepts a pass of their own team.
+    const d = open(); d.play.targetId = d.k[0].id; expect(d.has()).toBe(d.k[3].id); const e = open(); e.k[3].side = e.play.offense; expect(e.has()).toBe(e.k[2].id);
+    // The one it was meant for keeps this part too when the track is cut before the catch.
+    const f = open(); split(f.play, f.k[1], 3.4, 'goes'); expect(f.play.targetId).toBe('goes'); expect(f.play.auto!.saw!.targetId).toBe('goes');
   });
   it('knows a team by its shirts in later plays, whoever has the ball', () => {
     const g: Game = { id: 'g', name: '', date: '', opponent: '', mappings: [], shirts: { us: [200, 40, 40], them: [40, 40, 200] } }, sides = (p: Play) => p.tracks.map((t) => t.side).join();

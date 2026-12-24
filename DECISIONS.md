@@ -95,6 +95,14 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **The flag pull is a guess and says so.** The flag is too small to see. The app looks for the moment a defender reaches the runner and the runner then slows down. That finds the moment a little more than half of the time, and the right defender less than half. So it is shown with a question mark, never stored as a fact and never counted before a person agrees.
 
+**A ball that turns on its way was tipped or bounced.** The flight is cut in two where it turns. Beside a player it was tipped, and then it comes down in other hands or on the grass. With nobody there it bounced, and whoever picks it up has not caught it.
+
+**A defender catches few passes, unless he runs the ball back.** The path of the ball often fits a receiver and the defender beside him equally well. Making interceptions more likely in general turned real catches into interceptions. What does tell them apart is that an interceptor turns round and runs the other way. It is not enough when he falls, stops or runs past a receiver who goes on. The rule was set on two real interceptions and tried on made-up plays.
+
+**One shot fading into another is a cut.** The camera seems to go from one to the other, but people are suddenly much bigger or smaller, more than any zooming explains.
+
+**What did not work for two players who jump for one ball.** The two fit the path of the ball to within 0.04 to 0.4 yards of each other, which is less than the error. Where the catch happened does not tell drops from touchdowns either: both are mostly in the end zone.
+
 **What did not work for dropped passes.** The spots where the ball AI sees a ball after the catch look the same for caught and dropped passes, because a caught ball is carried and tossed around as well. What does help a little is that everybody slows down at once when the play is dead. That also happens after touchdowns and quick flag pulls, so the app only asks and does not decide.
 
 **Players who come back are matched for the whole play at once.** The camera follows the ball, so receivers leave the picture and return seconds later. Every loose piece is given to the player it fits best, or to nobody, by comparing all possible ways to share them out: where each was heading, how fast they would have had to run, the shirt, and whether they would have been in the picture all along.

@@ -38,10 +38,10 @@ export function toPlay(m: Made, game: Game): Play {
   // Shirts seen before in this game say which side is which; otherwise the first team seen is taken as ours until told.
   const c = m.colors, s = game.shirts; let ours = true;
   if (c && s?.us && s.them) ours = colorGap(c.offence, s.us) + colorGap(c.defence, s.them) <= colorGap(c.offence, s.them) + colorGap(c.defence, s.us);
-  const offense: Side = ours ? 'us' : 'them', other: Side = ours ? 'them' : 'us', tracks = m.tracks.map((k) => ({ id: uid(), side: k.offence ? offense : other, color: k.color, points: k.points, passer: k.passer, target: k.target, puller: k.puller })), saw: Saw | undefined = m.ball && { snap: m.snap, throw: m.ball.throw, catch: m.ball.catch, targetId: tracks.find((k) => k.target)?.id, result: m.ball.result, ...(m.ball.dead && { dead: true }), ...(m.ball.pull && { pull: m.ball.pull.t, pullerId: tracks.find((k) => k.puller)?.id }) };
+  const offense: Side = ours ? 'us' : 'them', other: Side = ours ? 'them' : 'us', tracks = m.tracks.map((k) => ({ id: uid(), side: k.offence ? offense : other, color: k.color, points: k.points, passer: k.passer, target: k.target, puller: k.puller, taker: k.taker })), saw: Saw | undefined = m.ball && { snap: m.snap, throw: m.ball.throw, catch: m.ball.catch, targetId: tracks.find((k) => k.target)?.id, result: m.ball.result, ...(m.ball.result === 'interception' && { takerId: tracks.find((k) => k.taker)?.id }), ...(m.ball.dead && { dead: true }), ...(m.ball.pull && { pull: m.ball.pull.t, pullerId: tracks.find((k) => k.puller)?.id }) };
   return {
     id: uid(), gameId: game.id, start: m.start, end: m.end, offense, dir: m.dir, moments: { snap: m.snap, ...(saw?.throw !== undefined && { throw: saw.throw }), ...(saw?.catch !== undefined && { catch: saw.catch }) }, ...(saw?.targetId && { targetId: saw.targetId }), ...(saw?.result && { result: saw.result }), losX: m.view.at.x, view: m.view, auto: { doubts: m.doubts, ball: 1, ...(saw && { saw }) },
-    passerId: tracks.find((k) => k.passer)?.id, tracks: tracks.map(({ passer, target, puller, ...k }) => k), drawings: [], comments: [],
+    passerId: tracks.find((k) => k.passer)?.id, tracks: tracks.map(({ passer, target, puller, taker, ...k }) => k), drawings: [], comments: [],
   };
 }
 
@@ -51,6 +51,16 @@ const LONGEST = 25 * 60000;
 export function inOrder<T extends { t: number }>(a: T[], b: T[]): T[] { const last = a[a.length - 1]; return [...a.slice(0, -1), ...b.filter((q) => q.t < last.t)].sort((p, q) => p.t - q.t).concat(last); }
 /** Moments that differ by a rounding error are the same picture. */
 export const moment = (t: number) => Math.round(t * 1000);
+/** The video's own pictures, at most about thirty a second. */
+export const stride = (rate: number) => Math.max(1, Math.round(rate / 30)) / rate;
+/**
+ * Moves a time onto a picture of the video. Many videos of 60 pictures a second show every picture twice. Taking any of the 60 would make the
+ * time between two looks sometimes too long and sometimes too short, and every speed with it. The time asked for lies a little after the picture is due,
+ * so rounding never fetches the one before.
+ */
+export function onPicture(t: number, beat?: { first: number; rate: number }): number {
+  if (!beat || !(beat.rate > 10)) return t; const step = stride(beat.rate); return beat.first + Math.max(0, Math.round((t - beat.first) / step + 1e-6)) * step + 0.2 / beat.rate;
+}
 export class AutoRun {
   readonly log: RunLog;
   private stop = new AbortController(); private crew: Crew | null = null; private reader: Reader | null = null; private ball: BallEye | null = null; private crops: Crop[];
@@ -97,13 +107,13 @@ export class AutoRun {
     const { source: s, onStep } = this.o, w = this.log.search, dt = 0.12, first = 6;
     for (let step = 0.5; ; step = 1) {
       const wants: Want[] = [], beats: Beat[] = [], busy: Promise<void>[] = [], began = performance.now(); let last: Promise<unknown> = Promise.resolve(), looks = 0, slow = false;
-      this.known.clear(); for (let t = 0; t + dt < s.duration; t += step) wants.push({ t, big: true, ai: true }, { t: t + dt, big: true });
+      const beat = this.reader?.beat, on = (t: number) => onPicture(t, beat); this.known.clear(); for (let t = 0; t + dt < s.duration; t += step) wants.push({ t: on(t), big: true, ai: true }, { t: on(t + dt), big: true });
       let a: Frame | null = null, prev: Gray | undefined;
       for await (const f of this.pictures(wants, shape)) {
         this.took(f, w); if (!a) { a = f; continue; }
-        const { t } = a, A = a.big!, B = f.big!, before = prev, seen = this.people(a, w), turn = last; a = null; prev = { ...B, d: B.d.slice() };
+        const { t } = a, gone = (f.at ?? f.t) - (a.at ?? a.t), A = a.big!, B = f.big!, before = prev, seen = this.people(a, w), turn = last; a = null; prev = { ...B, d: B.d.slice() };
         const job = (async () => {
-          const r = await this.helper().ask({ type: 'beat', t, dt, a: A, b: B, before, people: await seen }, [A.d.buffer, B.d.buffer, ...(before ? [before.d.buffer] : [])]); if (r.type !== 'beat') return;
+          const r = await this.helper().ask({ type: 'beat', t, dt: gone > 0.01 ? gone : dt, a: A, b: B, before, people: await seen }, [A.d.buffer, B.d.buffer, ...(before ? [before.d.buffer] : [])]); if (r.type !== 'beat') return;
           w.maths += r.ms; await turn; beats.push(r.beat); looks++; onStep({ stage: 'search', done: t, total: s.duration, left: ((performance.now() - began) / looks) * ((s.duration - t) / step) / 1000 });
         })();
         job.catch(() => undefined); last = job; busy.push(job); if (busy.length >= this.busy) await busy.shift();
@@ -118,7 +128,7 @@ export class AutoRun {
   private async openBall(windows: Window[], shape: Shape, gpu: boolean): Promise<(p: Window) => number[]> {
     const beat = this.reader?.beat, none = () => []; if (!beat || !(beat.rate > 10)) { this.log.ball = { engine: 'none', workers: 0, ms: 0, pictures: 0, maths: 0, note: 'the video is read by jumping' }; return none; }
     const ball = this.ball = await BallEye.open(shape.ball, gpu && mayUseCard(), Math.max(1, Math.min(3, navigator.hardwareConcurrency >> 2)), (b) => { this.ball = b; }); this.log.ball = ball.log; if (this.stop.signal.aborted) throw new DOMException('Stopped', 'AbortError');
-    const step = Math.max(1, Math.round(beat.rate / 30)) / beat.rate, many = windows.reduce((a, p) => a + (p.end - p.start) / step, 0);
+    const step = stride(beat.rate), many = windows.reduce((a, p) => a + (p.end - p.start) / step, 0);
     if (!ball.works) return none; if (ball.log.engine === 'cpu' && ball.log.ms * many > LONGEST) { ball.log.note += '; stopped: it would take too long without a graphics card'; ball.log.engine = 'none'; ball.close(); return none; }
     // A little after each picture is due, so rounding never fetches the one before.
     return (p) => { const l: number[] = []; for (let i = Math.max(0, Math.ceil((p.start - beat.first) / step)); beat.first + i * step < p.end; i++) l.push(beat.first + i * step + 0.2 / beat.rate); return l; };
@@ -127,7 +137,7 @@ export class AutoRun {
   /** Follows everyone through each stretch. The next stretch is already on its way while the last one is being worked out. */
   private async build(windows: Window[], shape: Shape, trust: boolean): Promise<{ made: number; skipped: Skipped[] }> {
     const { source: s, onStep } = this.o, w = this.log.build, gpu = getEngine()?.engine === 'gpu', hz = gpu ? 12 : 8, began = performance.now(), busy: Promise<void>[] = [], skipped: Skipped[] = [];
-    const looks = await this.openBall(windows, shape, gpu), plan = windows.flatMap((p, k) => inOrder(Array.from({ length: Math.ceil((p.end - p.start) * hz) }, (_, i) => ({ k, i, t: p.start + i / hz })), looks(p).map((t) => ({ k, i: -1, t }))));
+    const looks = await this.openBall(windows, shape, gpu), beat = this.reader?.beat, plan = windows.flatMap((p, k) => inOrder([...new Set(Array.from({ length: Math.ceil((p.end - p.start) * hz) }, (_, i) => onPicture(p.start + i / hz, beat)))].map((t, i) => ({ k, i, t })), looks(p).map((t) => ({ k, i: -1, t }))));
     const first = new Map<number, number>(); plan.forEach((q, n) => { if (q.i >= 0 && !first.has(moment(q.t))) first.set(moment(q.t), n); });
     // `sent` keeps the pictures of a stretch in order; `told` keeps the finished plays in order, though they are worked out side by side.
     let sent: Promise<unknown> = Promise.resolve(), told: Promise<unknown> = Promise.resolve(), hand: Promise<Helper> | null = null, n = 0, done = 0, made = 0, at = -1, prior: Made | null = null; this.log.hz = hz; const room = this.ball?.works ? this.busy * 2 : this.busy;
@@ -142,7 +152,7 @@ export class AutoRun {
       if (q.i === 0) { hand = before.then(async () => { const h = this.helper(); void h.ask({ type: 'begin', id, aspect: s.aspect }).catch(() => undefined); return h; }); hand.catch(() => undefined); }
       const mine = hand!, spots = end ? this.ball?.end() : null; spots?.catch(() => undefined); const post = (async () => {
         const who = await seen; await before; const h = await mine;
-        return { frame: h.ask({ type: 'frame', id, t: q.t, small: f.small!, big: f.big, people: who }, f.big ? [f.small!.d.buffer, f.big.d.buffer] : [f.small!.d.buffer]), finish: end ? Promise.resolve(spots).then((ball) => h.ask({ type: 'finish', id, size: this.o.size, field: this.o.field, trust, ball: ball ?? undefined })) : null };
+        return { frame: h.ask({ type: 'frame', id, t: f.at ?? q.t, small: f.small!, big: f.big, people: who }, f.big ? [f.small!.d.buffer, f.big.d.buffer] : [f.small!.d.buffer]), finish: end ? Promise.resolve(spots).then((ball) => h.ask({ type: 'finish', id, size: this.o.size, field: this.o.field, trust, ball: ball ?? undefined })) : null };
       })();
       post.then((p) => { p.frame.catch(() => undefined); p.finish?.catch(() => undefined); }, () => undefined); sent = post;
       const job = (async () => {

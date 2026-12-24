@@ -3,10 +3,12 @@ import type { Gray } from '../core/camera';
 import type { Pt } from '../core/types';
 import { corners, follow, type Pyramid, type Rect } from './flow';
 import { size } from './size';
-import { fitTurn, swing, turn } from './view';
+import { fitAnyLens, fitTurn, swing, turn } from './view';
 
 /** `link` is the share of background details that can still be found since the look before: near 1 for a steady camera, near 0 after a cut. */
-export type Beat = { t: number; run: number; people: number; cut: boolean; link?: number };
+export type Beat = { t: number; run: number; people: number; cut: boolean; link?: number; /** How fast the picture moves sideways, in picture widths a second. */ pan?: number };
+/** At this speed nothing may be left of the picture before by the next look, though it is the same shot. */
+const PANS = 0.6;
 /** Working space that is used again for every person, so no memory has to be cleaned up afterwards. */
 const space: Float64Array[] = Array.from({ length: 8 }, () => new Float64Array(0));
 const room = (i: number, n: number) => (space[i].length < n ? (space[i] = new Float64Array(n + (n >> 2))) : space[i]);
@@ -51,7 +53,7 @@ const middle = (w: number, h: number) => (p: Pt): Pt => ({ x: (p.x - w / 2) / h,
 function link(a: Pyramid, b: Pyramid): number {
   const { w, h } = a[0], c = middle(w, h), pts = corners(a[0], []), share = (jump?: Pt) => {
     const to = follow(a, b, pts, jump && pts.map((p) => ({ x: p.x + jump.x, y: p.y + jump.y }))), A: Pt[] = [], B: Pt[] = []; to.forEach((q, i) => { if (q) { A.push(c(pts[i])); B.push(c(q)); } });
-    return (fitTurn(A, B, 1.5, undefined, 1.5 / h)?.kept ?? 0) / Math.max(1, pts.length);
+    return (fitAnyLens(A, B, 1.5, 1.5 / h)?.kept ?? 0) / Math.max(1, pts.length);
   }, near = share(); if (near > 0.35) return near;
   // Perhaps the camera only swung too far to follow; tiny copies of both pictures show roughly how far.
   const far = swing(a, b); return far ? Math.max(near, share(far)) : near;
@@ -75,12 +77,13 @@ export function stir(A2: Pyramid, B2: Pyramid, dt: number, people: Rect[], befor
     const m = shift(A2[0], B2[0], b0, bx * H, -by * H); if (m === null) continue;
     run += Math.max(0, Math.min(1, (m / (b0.h * H) / dt - 0.7) / 0.9));
   }
-  return { run, people: people.length, cut, link: joined };
+  const mid = turn(fit.r, [0, 0, 1]);
+  return { run, people: people.length, cut, link: joined, pan: (Math.abs(mid[0] / mid[2]) * f0 * fit.zoom * h) / w / dt };
 }
 /** Where a new shot starts: nothing matches the picture before, and right after that the camera is steady. A fast swing of the
  *  camera also loses the background, but needs longer to settle. Soft fades between two shots are found as well. */
 export function shotStarts(beats: Beat[]): number[] {
-  const l = beats.map((b) => b.link ?? 1), all: number[] = []; for (let i = 1; i < l.length; i++) { const next = Math.max(l[i + 1] ?? 0, l[i + 2] ?? 0); if (l[i] < 0.35 && next >= 0.45 && next - l[i] >= 0.35) all.push(i); }
+  const l = beats.map((b) => b.link ?? 1), all: number[] = []; for (let i = 1; i < l.length; i++) { const next = Math.max(l[i + 1] ?? 0, l[i + 2] ?? 0); const pans = !beats[i].cut && Math.max(beats[i - 1].pan ?? 0, beats[i].pan ?? 0) > PANS; if (l[i] < 0.35 && !pans && next >= 0.45 && next - l[i] >= 0.35) all.push(i); }
   return [0, ...all.filter((i) => !all.includes(i + 1))];
 }
 /** Looks for snaps: moments when far more people run just after than just before. It lets doubtful ones through,
@@ -96,7 +99,7 @@ export function findPlays(beats: Beat[]): { start: number; end: number; strength
     return (a.length < 2 && !fresh) || b.length < 2 || beats.slice(Math.max(1, i - 1), i + 3).some((q, k) => q.cut && !(fresh && Math.max(1, i - 1) + k <= i)) ? 0 : avg(b) - (fresh ? 0 : avg(a));
   });
   const peaks: number[] = []; for (const i of rise.map((_, i) => i).sort((a, b) => rise[b] - rise[a])) { if (rise[i] < 0.8) break; if (peaks.every((k) => Math.abs(k - i) * step >= 5 || shot(k)[0] !== shot(i)[0])) peaks.push(i); }
-  if (!peaks.length) return []; const top = rise[peaks[0]], snaps = peaks.filter((i) => rise[i] >= top * 0.4);
+  if (!peaks.length) return []; const top = rise[peaks[0]], snaps = [...new Set(peaks.flatMap((i) => { const s0 = shot(i)[0]; return rise[i] >= top * 0.4 ? i : s0 > 0 && (i - s0) * step < 5 && rise[s0] >= FEW && beats[s0].people >= 8 && !peaks.some((k) => shot(k)[0] === s0 && rise[k] >= top * 0.4) ? s0 : []; }))];
   return snaps.sort((a, b) => a - b).map((i, k) => {
     // It lasts until hardly anyone runs any more, the picture cuts, or the next one is about to start.
     const [s0, s1] = shot(i), level = avg(run.slice(i, i + w)), next = snaps.slice(k + 1).find((j) => (j - i) * step >= SOONEST || shot(j)[0] !== s0) ?? n, stop = Math.min(s1, i + Math.round(12 / step), next < n ? Math.max(i + 2, next - Math.round(1.5 / step)) : n); let b = i + Math.round(4 / step), quiet = 0;
@@ -108,5 +111,7 @@ export function findPlays(beats: Beat[]): { start: number; end: number; strength
 /** Teams need longer than this, in seconds, from one snap to the next. A second burst of running before that, with no cut in between,
  *  is the same play going on, such as a run after the catch, so the play before is not cut short for it. */
 const SOONEST = 10;
+/** A try from close to the goal line is over in two seconds, and only some of them run. When a shot starts with that, it is taken as well. */
+const FEW = 1.8;
 /** Ten players, and some for referees. */
 const MOST = 12;

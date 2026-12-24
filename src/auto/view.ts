@@ -97,6 +97,16 @@ export function fitTurn(from: Pt[], to: Pt[], f0: number, start?: { r: M3; zoom:
   return kept < 8 ? null : { r, zoom, kept, share: kept / n, err: sum / kept };
 }
 
+/**
+ * The same without knowing the lens. A first guess of the zoom that is far off makes a wide swing look as if the details did not agree,
+ * so longer lenses are tried as well. The turn is given as `f0` would see it.
+ */
+export function fitAnyLens(from: Pt[], to: Pt[], f0: number, tol: number): Turned | null {
+  let best: Turned | null = null;
+  for (const k of [1, 1.8, 3.2, 5.6]) { const q = fitTurn(from, to, f0 * k, undefined, tol); if (q && q.kept > (best?.kept ?? 0) * 1.1) best = { ...q, r: part(q.r, k) }; }
+  return best;
+}
+
 /** Roughly how far the whole picture shifted, in pixels of the sharpest level. */
 export function swing(a: Pyramid, b: Pyramid): Pt | null {
   const l = Math.min(3, a.length - 1), A = a[l], B = b[l], k = 2 ** l, mx = Math.floor(A.w * 0.45), my = Math.floor(A.h * 0.35), w = A.w, h = A.h, Ad = A.d, Bd = B.d; let best = 1e9, at: Pt | null = null;
@@ -111,6 +121,12 @@ export function swing(a: Pyramid, b: Pyramid): Pt | null {
   for (let v = -my; v <= my; v++) for (let u = -mx; u <= mx; u++) { const d = unlike(u, v, Math.min(best, still)); if (d < best) { best = d; at = { x: u * k, y: v * k }; } }
   return at;
 }
+/** For how long, in seconds, pictures may be skipped, and the mark on the link of a skipped one. */
+const SKIP = 0.3;
+/** Instead of the number of the picture it was linked to: this one was filled in between its neighbours. */
+export const BETWEEN = -2;
+/** The camera on its way from one pose to another. */
+const between = (a: Pose, b: Pose, t: number): Pose => { const k = (t - a.t) / (b.t - a.t); return { t, r: mul(part(mul(b.r, flip(a.r)), k), a.r), f: a.f * (b.f / a.f) ** k, ok: true }; };
 /** Follows the camera through a run of frames. Each frame is compared with an older key frame too, so errors do not pile up. */
 export class CameraFollower {
   poses: Pose[] = [];
@@ -119,8 +135,28 @@ export class CameraFollower {
   /** Parts of the picture that stay put while everything else moves, such as a scoreboard (24 x 14 cells). */
   stuck = new Float32Array(24 * 14); private tries = new Float32Array(24 * 14);
   graphics(): Rect[] { const o: Rect[] = []; this.stuck.forEach((s, i) => { if (s >= 6 && s > this.tries[i] * 0.5) o.push({ x: (i % 24) / 24, y: Math.floor(i / 24) / 14, w: 1 / 24, h: 1 / 14 }); }); return o; }
-  links: { from: number; a: Pt[]; b: Pt[] }[] = []; private lastAt = -1; private keyAt = -1;
+  private held?: { pyr: Pyramid; boxes: Rect[]; pose: Pose; at: number; before?: Pose };
+  links: { from: number; a: Pt[]; b: Pt[]; /** How many times less exact these are, when they come from a smaller copy of the picture. */ rough?: number }[] = []; private lastAt = -1; private keyAt = -1;
   constructor(private f0: number) {}
+  /**
+   * A fast swing also smears the picture, so fine details look different from one picture to the next. Half-size and quarter-size copies
+   * are hardly smeared. They tell less exactly how the camera turned, so they only bridge the pictures that cannot be followed otherwise.
+   */
+  private smeared(t: number, pyr: Pyramid, last: NonNullable<typeof this.last>, before?: Pose, far = swing(last.pyr, pyr)) {
+    const H = pyr[0].h; let best: { a: Pt[]; b: Pt[]; r: M3; zoom: number; kept: number; share: number; err: number; n: number; pose: Pose; rough?: number } | null = null;
+    const k = before ? (t - last.pose.t) / Math.max(1e-3, last.pose.t - before.t) : 0, goes = before?.ok && last.pose.ok ? part(mul(flip(last.pose.r), before.r), k) : null;
+    for (const l of [0, 1, 2]) {
+      const A = last.pyr.slice(l), B = pyr.slice(l), { w, h } = A[0], pts = corners(A[0], last.boxes, [20, 14, 10][l], 2), c = (p: Pt): Pt => ({ x: (p.x + 0.5 - w / 2) / h, y: (h / 2 - p.y - 0.5) / h }), f = last.pose.f;
+      // Two ideas of where everything went: the best match of the tiny copies, and the swing going on as it was.
+      const on = goes && pts.map((p) => { const q = c(p), d = turn(goes, [q.x / f, q.y / f, 1]); return d[2] > 0.1 ? { x: (d[0] / d[2]) * f * h + w / 2 - 0.5, y: h / 2 - (d[1] / d[2]) * f * h - 0.5 } : null; });
+      for (const guess of [far && pts.map((p) => ({ x: p.x + (far.x * h) / H, y: p.y + (far.y * h) / H })), on]) {
+        if (!guess) continue; const a: Pt[] = [], b: Pt[] = []; follow(A, B, pts, guess).forEach((q, i) => { if (q) { a.push(c(pts[i])); b.push(c(q)); } });
+        const fit = fitAnyLens(a, b, f, 1.1 / h); if (fit && fit.kept >= 14 && fit.share > 0.35 && a.length > pts.length * 0.2 && fit.kept > (best?.kept ?? 0)) best = { ...fit, a, b, n: pts.length, rough: 2 ** l, pose: { t, r: mul(last.pose.r, flip(fit.r)), f: f * fit.zoom, ok: true } };
+      }
+      if (best) return best;
+    }
+    return best;
+  }
   add(t: number, pyr: Pyramid, people: Rect[]): Pose {
     const boxes = [...people, ...this.graphics()];
     const { w, h } = pyr[0], c = (p: Pt): Pt => ({ x: (p.x - w / 2) / h, y: (h / 2 - p.y) / h });
@@ -132,16 +168,22 @@ export class CameraFollower {
       const fit = fitTurn(a, b, from.pose.f, guess && { r: back!, zoom: guess.f / from.pose.f }, 1.1 / h);
       return fit && { ...fit, a, b, n: pts.length, pose: { t, r: mul(from.pose.r, flip(fit.r)), f: from.pose.f * fit.zoom, ok: true } as Pose };
     };
-    let pose: Pose, link = { from: -1, a: [] as Pt[], b: [] as Pt[] };
+    let pose: Pose, link: Link = { from: -1, a: [], b: [] };
     if (!this.last) { pose = { t, r: IDENTITY.slice(), f: this.f0, ok: true }; }
     else {
       // After a cut to another camera nearly every detail is lost, and the few left, such as a scoreboard, agree with each other. That is not the same shot.
-      const same = this.key?.pyr === this.last.pyr ? this.key : undefined, pts = same?.pts ?? corners(this.last.pyr[0], this.last.boxes), good = (q: typeof one, share: number) => !!q && q.share > share && q.kept >= 12 && q.a.length > q.n * 0.2; let one = step(this.last, pts, same?.looks);
+      const same = this.key?.pyr === this.last.pyr ? this.key : undefined, pts = same?.pts ?? corners(this.last.pyr[0], this.last.boxes), good = (q: typeof one, share: number) => !!q && q.share > share && q.kept >= 12 && q.a.length > q.n * 0.2; let one: ReturnType<typeof step> | ReturnType<typeof this.smeared> = step(this.last, pts, same?.looks);
       // A fast swing can move everything too far to follow. Tiny copies of the two pictures show roughly how far, and then it can.
-      if (!good(one, 0.5)) { const j = swing(this.last.pyr, pyr), again = j && step(this.last, pts, same?.looks, undefined, j); if (again && again.share > 0.25 && again.kept > Math.max(30, one?.kept ?? 0)) one = again; }
+      let j: Pt | null | undefined; if (!good(one, 0.5)) { j = swing(this.last.pyr, pyr); const again = j && step(this.last, pts, same?.looks, undefined, j); if (again && again.share > 0.25 && again.kept > Math.max(30, one?.kept ?? 0)) one = again; }
+      if (!good(one, 0.25)) one = this.smeared(t, pyr, this.last, this.poses[this.poses.length - 2], j) ?? one;
       pose = one && good(one, 0.25) ? one.pose : { ...this.last.pose, t, ok: false };
-      if (one && pose.ok) seen(one, this.last.pose.f);
-      if (one && pose.ok) link = { from: this.lastAt, a: one.a, b: one.b };
+      if (one && pose.ok) { seen(one, this.last.pose.f); link = { from: this.lastAt, a: one.a, b: one.b, rough: 'rough' in one ? one.rough : undefined }; }
+      // One or two pictures that cannot be read at all need not end the play: this one may still follow from the last good one before them.
+      if (this.held && t - this.held.pose.t < SKIP) {
+        const { at, before, pose: was } = this.held, over = this.smeared(t, pyr, this.held, before);
+        if (over) { pose = over.pose; link = { from: at, a: over.a, b: over.b, rough: over.rough }; this.key = undefined; this.poses.slice(at + 1).forEach((p, n) => { Object.assign(p, between(was, pose, p.t)); this.links[at + 1 + n] = { from: BETWEEN, a: [], b: [] }; }); this.held = undefined; }
+      } else this.held = undefined;
+      if (!pose.ok && this.last.pose.ok) this.held = { ...this.last, at: this.lastAt, before: this.poses[this.poses.length - 2] };
       if (this.key && pose.ok) { const k = step(this.key, this.key.pts, this.key.looks, pose); if (k && k.kept > 25 && k.kept / this.key.pts.length > 0.3) { pose = k.pose; link = { from: this.keyAt, a: k.a, b: k.b }; } else this.key = undefined; }
       if (!pose.ok) this.key = undefined;
     }
@@ -155,10 +197,11 @@ export function replay(poses: Pose[], links: Link[], f0: number, tol: number): {
   const out: Pose[] = []; let sum = 0, n = 0, low = f0, high = f0;
   poses.forEach((p, i) => {
     const l = links[i]; if (l.from < 0) { out.push({ ...p, r: i ? out[i - 1].r : IDENTITY.slice(), f: i ? out[i - 1].f : f0 }); return; }
-    const from = out[l.from], was = poses[l.from], guess = { r: part(mul(flip(p.r), was.r), was.f / from.f), zoom: p.f / was.f }, fit = fitTurn(l.a, l.b, from.f, guess, tol, 0);
-    if (!fit) { out.push({ ...p, r: out[i - 1].r, f: out[i - 1].f, ok: false }); return; }
-    sum += Math.min(fit.err, tol) * fit.kept + tol * (l.a.length - fit.kept); n += l.a.length;
+    const from = out[l.from], was = poses[l.from], guess = { r: part(mul(flip(p.r), was.r), was.f / from.f), zoom: p.f / was.f }, fit = fitTurn(l.a, l.b, from.f, guess, tol * (l.rough ?? 1), 0);
+    if (!fit) { out.push({ ...p, r: out[i - 1].r, f: out[i - 1].f, ok: false }); for (let k = i - 1; k > l.from && links[k].from === BETWEEN; k--) out[k].ok = false; return; }
+    if ((l.rough ?? 1) === 1) { sum += Math.min(fit.err, tol) * fit.kept + tol * (l.a.length - fit.kept); n += l.a.length; }
     const f = from.f * fit.zoom; low = Math.min(low, f); high = Math.max(high, f); out.push({ t: p.t, r: mul(from.r, flip(fit.r)), f, ok: p.ok });
+    for (let k = i - 1; k > l.from && links[k].from === BETWEEN; k--) out[k] = between(from, out[i], out[k].t);
   });
   return { poses: out, err: n ? sum / n : 0, zoomed: high / low };
 }

@@ -90,21 +90,21 @@ The rules were adjusted on this same game, so expect worse on yours. Low, shaky 
 
 The last number went from 69 to 75 % after a mistake that this same test brought to light was put right, so 69 % is the fair one. Throws were found in 4 of 5 plays. On six harder plays that *were* used for tuning, the right figure went from 78 to 89 % of the moments and the ball from 31 to 90 %. All of this is one game with painted lines and a good camera spot, and five plays are few. Expect less on other videos.
 
-**What happened in the play.** The throw, the catch and the flag pull were marked by eye in 46 plays of that same game. "Everything right" means the passer, the moment of the throw (within 0.3 s), the moment of the catch (within 0.35 s), the receiver and the result:
+**What happened in the play.** The throw, the catch and the result were marked by eye in 46 plays of that same game, and in 32 plays of a second one with another camera and other teams. "Everything right" means the passer, the moment of the throw (within 0.3 s), the moment of the catch (within 0.35 s), the receiver or interceptor, and the result. A play the app does not find counts as wrong:
 
-| What the app reads by itself | 13 plays never used for tuning | 33 plays used for tuning |
-|---|---|---|
-| Passer | 13 of 13 | 30 of 33 |
-| Throw | 13 of 13 | 28 of 33 |
-| Receiver | 13 of 13 | 28 of 33 |
-| Catch | 11 of 13 | 28 of 33 |
-| Complete, incomplete or intercepted | 11 of 13 | 24 of 33 |
-| Everything right | 9 of 13 | 23 of 33 |
-| The marker is on the real runner when the play ends (completed passes) | 8 of 10 | 16 of 22 |
-| Flag pull within half a second | 4 of 7 | 9 of 15 |
-| Who pulled it | 3 of 7 | 7 of 15 |
+| What the app reads by itself | Second game, 15 plays not looked at before | Second game, 17 plays used for tuning | First game, 46 plays used for tuning |
+|---|---|---|---|
+| Passer | 12 of 15 | 17 of 17 | 43 of 46 |
+| Throw | 11 of 15 | 16 of 17 | 44 of 46 |
+| Catch | 11 of 15 | 16 of 17 | 43 of 46 |
+| Receiver or interceptor | 10 of 15 | 15 of 17 | 44 of 46 |
+| Complete, incomplete or intercepted | 8 of 15 | 13 of 17 | 40 of 46 |
+| **Everything right** | **7 of 15** | 13 of 17 | 38 of 46 |
+| Everything right, with the version before | 5 of 15 | 9 of 17 | 32 of 46 |
 
-A dropped pass is often shown as caught (6 of 7 times in these plays). In 4 of those 6 the replay asks **Was it dropped?**, because everybody stopped right after; it also asks after a few real catches. A play with no throw counts as right when the app shows no throw either. The 13 plays happen to be easier ones than the other 33.
+**The first column is the fair one: on a new video, expect about half of the plays to be fully right**, and check who caught the ball. (Fifteen plays are few. The rule that finds plays at the start of a shot had been checked on this part of the video, but nothing else.) The second game is a highlights video, with far more interceptions and tipped balls than usual.
+
+What goes wrong most is the end of the pass: two players jump for the same ball and the app gives it to the wrong one, or a dropped pass is shown as caught. When everybody stops right after a catch, the replay asks **Was it dropped?** An incomplete pass counts as right at the moment it was touched or came down. The moment of a flag pull was right in about half of the plays when last measured, and who pulled it less often.
 
 **Speed.** On a computer with an RTX 4060 graphics card and 20 cores, a 9:27 game takes 4:29, down from 9:34 before the speed work. That was measured before the app looked for the ball; the search for the ball adds time that has not been measured on a graphics card yet. Measured on a 4-core computer without a graphics card, on 30 seconds of edited highlights that are nearly all play: 281 seconds, down from 439 before the last speed work. (The search now finds more plays in such videos, so building them all takes longer.) Reading the video, which used to hold back computers with a graphics card, is about 8 times faster.  After each run, open **Speed report** under the result to see how long every step took, and download it to share. It holds times, computer type and counts, never video, pictures or names.
 

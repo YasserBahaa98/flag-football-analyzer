@@ -7,7 +7,7 @@ import { clock, Jersey, Modal, outcome, playNumber, playTitle, Seg, who } from '
 import { Thumb } from './charts';
 import { Icon, PlayIcon } from './icons';
 import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, stopAuto, tookSnap, useJob } from './auto';
-import { byHand, giveName, unchecked } from '../core/again';
+import { byHand, giveName, join, split, unchecked } from '../core/again';
 import { gameFromFile, NEW_GAME, oldAutoName } from '../core/name';
 import { trailAt, viewMap } from '../core/view';
 import { canUndo, edit, editPlay, go, href, undo, useStore } from './store';
@@ -413,7 +413,7 @@ function TrackStep({ proj, game, play, source, mapping, sel, setSel, mode, setMo
   };
   const patch = (fn: (k: Track, p: Play) => void) => editPlay(play.id, (p) => { const k = p.tracks.find((q) => q.id === sel); if (k) fn(k, p); });
   const add = () => { const id = uid(); editPlay(play.id, (p) => { p.tracks.push({ id, side: p.offense, points: [] }); }); setSel(id); setMode('trace'); source.pause(); void source.seek(play.start); };
-  const pickTrack = (id: string) => { if (joining && track && id !== sel) { patch((k, p) => { const o = p.tracks.find((q) => q.id === id)!; const mine = k.points; k.points = [...mine, ...o.points.filter((q) => !mine.some((m) => Math.abs(m.t - q.t) < 0.1))].sort((a, b) => a.t - b.t); k.playerId ??= o.playerId; k.side ??= o.side; p.tracks = p.tracks.filter((q) => q.id !== id); }); setJoining(false); } else { setSel(id === sel ? null : id); setMode('pick'); } };
+  const pickTrack = (id: string) => { if (joining && track && id !== sel) { patch((k, p) => { join(p, k, p.tracks.find((q) => q.id === id)!); }); setJoining(false); } else { setSel(id === sel ? null : id); setMode('pick'); } };
   const list = [...play.tracks].sort((a, b) => Number(!!b.playerId) - Number(!!a.playerId) || (a.side ?? 'z').localeCompare(b.side ?? 'z')), eng = getEngine();
   return (
     <div class="stack">
@@ -429,7 +429,7 @@ function TrackStep({ proj, game, play, source, mapping, sel, setSel, mode, setMo
           {track.side ? <Pick proj={proj} side={track.side} label="Player" value={track.playerId} onChange={(v) => patch((k, p) => giveName(p, k, v))} /> : <span />}</div>
         <div class="row">{mode === 'pick' ? <button class="btn sm" onClick={() => setMode('trace')}>Correct by clicking</button> : <button class="btn sm on" onClick={() => setMode('pick')}>Done clicking</button>}
           <button class={`btn sm ${joining ? 'on' : ''}`} onClick={() => setJoining(!joining)}>Join with…</button>
-          <button class="btn sm" disabled={!track.points.some((q) => q.t < t) || !track.points.some((q) => q.t > t)} onClick={() => patch((k, p) => { p.tracks.push({ id: uid(), side: k.side, color: k.color, points: k.points.filter((q) => q.t > t) }); k.points = k.points.filter((q) => q.t <= t); })}>Split here</button>
+          <button class="btn sm" disabled={!track.points.some((q) => q.t < t) || !track.points.some((q) => q.t > t)} onClick={() => patch((k, p) => split(p, k, t, uid()))}>Split here</button>
           <button class="btn sm risk" onClick={() => { editPlay(play.id, (p) => { p.tracks = p.tracks.filter((k) => k.id !== sel); }); setSel(null); setMode('pick'); }}>Delete</button></div>
         {joining && <span>Now choose the other track for the same person from the list below.</span>}</div>}
       <div class="row between"><b>{play.tracks.length} tracks</b><span class="row">{play.tracks.some((k) => k.side) && <button class="link small" onClick={() => editPlay(play.id, (p) => { p.tracks.forEach((k) => { if (k.side && !k.playerId) k.side = k.side === 'us' ? 'them' : 'us'; if (k.off) k.off = k.off === 'us' ? 'them' : 'us'; }); })}>Swap teams (unnamed)</button>}<button class="link small" disabled={!canUndo()} onClick={undo}>Undo</button></span></div>
