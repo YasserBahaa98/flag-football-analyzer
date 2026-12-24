@@ -56,7 +56,7 @@ label.f > :is(select, input, textarea):hover, .in:hover { border-color: var(--tu
 
 /* surfaces */
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 20px; min-width: 0; box-shadow: var(--lift); }
-.note { background: var(--turf-soft); border-radius: var(--r2); padding: 10px 14px; } .note.warn { background: var(--warn-bg); box-shadow: inset 0 0 0 1px var(--warn-line); } .note.err { background: #fdeae4; box-shadow: inset 0 0 0 1px #e5a48f; } .note.ask { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.note { background: var(--turf-soft); border-radius: var(--r2); padding: 10px 14px; } .note.warn { background: var(--warn-bg); box-shadow: inset 0 0 0 1px var(--warn-line); } .note.err { background: #fdeae4; box-shadow: inset 0 0 0 1px #e5a48f; } .note.ask, .note.ask:hover { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 0; padding: 12px 14px; background: var(--warn-bg); box-shadow: inset 0 0 0 1px var(--warn-line); cursor: auto; }
 .empty { padding: 44px 24px; text-align: center; display: grid; gap: 12px; justify-items: center; color: var(--muted); } .empty h2 { color: var(--ink); } .empty > .ic { color: var(--turf); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 12px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 13px 16px 12px; box-shadow: var(--lift); position: relative; min-width: 0; } .stat b { display: block; font-family: var(--head); font-size: 2.05rem; line-height: 1.02; } .stat > span { font-size: .88rem; color: var(--muted); display: block; line-height: 1.25; margin-top: 3px; } .stat svg.spark { position: absolute; right: 12px; top: 14px; }

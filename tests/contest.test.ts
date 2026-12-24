@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlayInfo } from '../src/core/analyze';
 import { findAgain, sameBall, unchecked } from '../src/core/again';
 import { ballAt, interceptor } from '../src/core/ball';
-import { cameDown, claims } from '../src/core/contest';
+import { cameDown, claims, noThrow, toCheck } from '../src/core/contest';
 import { smooth, type Sample } from '../src/core/motion';
 import { withEnding } from '../src/core/pull';
 import type { Field, Play, Track } from '../src/core/types';
@@ -47,4 +47,15 @@ describe('Who came down with it?', () => {
     const i = info(1, {}, { pull: 6, pullerId: 'd' }), end = withEnding(i, field); expect(end.ending).toBe('pull'); expect(claims(end, i.play).map((c) => c.id)).toEqual(['r', 'd']); cameDown(i.play, claims(end, i.play)[0], end); expect(claims(end, i.play)).toEqual([]);
     const j = info(1, { result: 'interception' }, { result: 'interception', pull: 6, pullerId: 'r' }), k = withEnding(j, field); expect(claims(k, j.play)[0].id).toBe('d'); cameDown(j.play, claims(k, j.play)[0], k); expect(sameBall(j.play)).toBe(true);
   });
+});
+
+describe('What should a coach look at?', () => {
+  const none = (over: Partial<Play> = {}) => info(6, { result: undefined, targetId: undefined, moments: { snap: 0 }, ...over }, { throw: undefined, catch: undefined, targetId: undefined, result: undefined });
+  it('a play without a throw, until somebody has said something about the ball', () => {
+    expect(noThrow(none().play)).toBe(true); expect(toCheck(none())).toBe(true);
+    for (const said of [{ result: 'sack' }, { targetId: 'r' }, { moments: { snap: 0, throw: 2 } }, { moments: { snap: 0, pull: 3 } }, { touchdown: true }, { gain: 0 }] as Partial<Play>[]) expect(noThrow(none(said).play)).toBe(false);
+    const agreed = none(); agreed.play.auto!.agreed = true; expect(toCheck(agreed)).toBe(false);
+  });
+  it('not a play that was made by hand, or one the app never looked for the ball in', () => { expect(noThrow(none({ auto: undefined }).play)).toBe(false); expect(noThrow(none({ auto: { doubts: [] } }).play)).toBe(false); });
+  it('a pass with somebody else near the ball, but not a clear one', () => { expect(toCheck(info(1))).toBe(true); expect(toCheck(info(6))).toBe(false); });
 });

@@ -22,11 +22,15 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Second game:** tipped and bounced balls, the defender who really intercepted, plays that go on while the camera races after the ball, and plays at the very start of a shot. Fully right: 38 of 46 plays in the first game (32 before), 20 of 32 in the second (14 before), 7 of 15 on the part kept aside (5 before). See README.md.
 
-**Long matches and interceptions:** the ball is only looked for in plays, its pictures are lined up on the graphics card, and two ways to unpack the video race each other. The camera swinging back gives an interception away, also without a score board. Throws from far away are no longer taken for something slow, and a ball that is dropped and rolls away is cut into its parts. Without the score board: 38 of 46 and 23 of 32 fully right (tuned on). On a camera that zooms in hard on the passer: 0 of 14. The speed on a graphics card and on a whole match is not measured yet.
+**Long matches and interceptions:** the ball is only looked for in plays, its pictures are lined up on the graphics card, and two ways to unpack the video race each other. The camera swinging back gives an interception away, also without a score board. Throws from far away are no longer taken for something slow, and a ball that is dropped and rolls away is cut into its parts. Without the score board: 38 of 46 and 23 of 32 fully right (tuned on). On a camera that zooms in hard on the passer: 2 of 18 not seen before, and 0 of 14. The speed on a graphics card and on a whole match is not measured yet.
 
 **Players who ran off the pitch:** in the replay whoever crosses a line stops at most three yards behind it. Before, somebody was further out in 30 of 78 plays, mostly after the play was over. A play without readable lines is no longer put beside the pitch.
 
-Checked: 242 unit tests, 73 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
+**What to check:** the replay also asks what happened when the app saw no throw, and a button goes from one open question to the next.
+
+Tried without success: a ball that lies still on the grass does not tell a drop from a catch, as spare balls and cones look the same. How soon everybody stops after the catch does so only a little.
+
+Checked: 245 unit tests, 74 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
 
 ## Not tested
 The search for the ball on a real graphics card (it failed on the first one tried, and was put right with an imitated card that shows the same fault; its speed is still unknown), smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, the recorded way of running on a real graphics card, HEVC video, full-length game files, yards on a real measured field, real coaches using it.

@@ -32,3 +32,8 @@ export function cameDown(p: Play, who: Claim | null, i: PlayInfo) {
   if (who.id === had && !(p.result === 'interception' && who.offence)) { if (p.result === 'interception') { p.takerId = who.id; p.auto!.saw!.takerId ??= who.id; } return; }
   p.result = who.offence ? 'complete' : 'interception'; if (who.offence) { const k = p.tracks.find((k) => (k.playerId ?? k.id) === who.id); if (k) k.side = p.offense; p.targetId = who.id; p.takerId = undefined; } else p.takerId = who.id;
 }
+
+/** The app looked for a throw and saw none. That is right for a flag pulled early, but a pass it missed looks the same. Nobody has said yet which it was. */
+export const noThrow = (p: Play) => !!p.auto?.saw && !p.auto.saw.result && !p.auto.agreed && !p.result && !p.targetId && !p.touchdown && p.gain === undefined && [p.moments.throw, p.moments.catch, p.moments.pull].every((t) => t === undefined);
+/** Is there something about the ball in this play that a person should look at? */
+export const toCheck = (i: PlayInfo, kept: Play = i.play) => i.players.length > 0 && (noThrow(kept) || claims(i, kept).length > 0);
