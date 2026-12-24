@@ -1,0 +1,2 @@
+import { createRequire } from 'node:module'; const { rolldown } = await import(createRequire('/home/user/flag-football-analyzer/').resolve('rolldown'));
+const b = await rolldown({ input: process.argv[2], platform: 'browser', resolve: { modules: ['/home/user/flag-football-analyzer/node_modules'] }, onLog() {} }); await b.write({ file: process.argv[3], format: 'iife', name: 'x', codeSplitting: false }); await b.close();

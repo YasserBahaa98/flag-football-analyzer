@@ -1,0 +1,1 @@
+S=/tmp/claude-0/s/484449096625/scratchpad; R=/home/user/flag-football-analyzer; cd $S/ends; rm -rf $R/.dbg; mkdir -p $R/.dbg; cp -r $R/src $R/.dbg/src; python3 trace.py; sed 's#/home/user/flag-football-analyzer/src#/home/user/flag-football-analyzer/.dbg/src#g' trace.ts > trace_.ts; node $S/acc/bench/bundle.mjs trace_.ts trace.mjs; rm -rf $R/.dbg

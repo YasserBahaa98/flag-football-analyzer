@@ -1,0 +1,14 @@
+// play.ts out.json prefix... : makes a project from prepared plays (players/app/prep.py), with the app's own code, exact times
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'; import { deserialize, serialize } from 'node:v8';
+import { Shot } from '/home/user/flag-football-analyzer/src/auto/make'; import { onePerPerson, toPlay } from '/home/user/flag-football-analyzer/src/auto/run'; import { placePlays } from '/home/user/flag-football-analyzer/src/core/place';
+const [, , out, ...pre] = process.argv, field = { length: 70, width: 25, endzone: 10 }, game: any = { id: 'usa', name: 'usa', date: '', opponent: '', mappings: [], video: { name: 'usa.mp4', duration: 566.79, aspect: 16 / 9 } }, plays: any[] = [];
+for (const p of pre) { const c = p + '.cam'; let shot: any = new Shot(16 / 9), t0 = 0;
+  if (existsSync(c) && statSync(c).mtimeMs > statSync(p + '.json').mtimeMs) { const q = deserialize(readFileSync(c)); shot.frames = q.frames; shot.seen = q.seen; shot.camera = { links: q.links, graphics: () => q.still }; }
+  else { const J = JSON.parse(readFileSync(p + '.json', 'utf8')), sm = readFileSync(p + '.small'), bg = readFileSync(p + '.big');
+    for (let i = 0; i < J.people.length; i++) shot.add(J.t[i], { w: 480, h: 270, d: new Uint8Array(sm.subarray(i * 129600, (i + 1) * 129600)) }, onePerPerson(J.people[i]), i % 3 ? undefined : { w: 960, h: 540, d: new Uint8Array(bg.subarray((i / 3) * 518400, (i / 3 + 1) * 518400)) });
+    writeFileSync(c, serialize({ frames: shot.frames, seen: shot.seen, links: shot.camera.links, still: shot.camera.graphics() })); }
+  const T0: any = { d1: 27.52, d2: 107.52, d3: 193.52, d4: 313, d5: 477, s1: 236.52 }, n = p.split('_').pop()!, tag = process.env.BALL ?? 'v0', bf = `/tmp/claude-0/s/484449096625/scratchpad/acc/work/ball/out/${tag}_${n}.json`, B = existsSync(bf) ? JSON.parse(readFileSync(bf, 'utf8')) : null;
+  const wf = p.includes('/win/w_') ? p.replace('/w_', `/b_${tag}_`) + '.json' : '', WB = wf && existsSync(wf) ? JSON.parse(readFileSync(wf, 'utf8')).map((q: any) => ({ t: q.t, spots: q.spots.map(([x, y, s]: number[]) => ({ x, y, s })) })) : null;
+  const ball = WB ?? (B && Object.keys(B).map(Number).sort((a, b) => a - b).map((k) => ({ t: T0[n] + k / 25, spots: B[k].ball.map((b: number[]) => ({ x: (b[0] + b[2] / 2) / 1280, y: (b[1] + b[3] / 2) / 720, s: b[4] })) })));
+  const o: any = shot.finish({ size: 5, field, ball: ball ?? undefined }); if (o.made) plays.push(toPlay(o.made, game)); console.log(p.split('/').pop(), shot.frames[0].pose.t, shot.frames.at(-1).pose.t, o.why ?? `${o.made.tracks.length} players, snap ${o.made.snap} end ${o.made.end} ball ${JSON.stringify(o.made.ball)} ${o.made.doubts}`); }
+placePlays(plays, field); writeFileSync(out, JSON.stringify({ version: 1, id: 'team', teamName: 'My team', field, size: 5, players: [], games: [game], plays }));

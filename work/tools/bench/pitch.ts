@@ -1,0 +1,8 @@
+// pitch.ts project : who stands off the pitch, when, and how far (moments drawn by the replay only)
+import { readFileSync } from 'node:fs'; import { smooth } from '/home/user/flag-football-analyzer/src/core/motion'; import { viewMap } from '/home/user/flag-football-analyzer/src/core/view';
+const P = JSON.parse(readFileSync(process.argv[2], 'utf8')), F = P.field; let all = 0, off1 = 0, off3 = 0;
+for (const p of P.plays) { const m = viewMap(p.view), rows: string[] = []; const v = p.view;
+  for (const [i, t] of p.tracks.entries()) { if (!t.side) continue; const l = smooth(t.points.flatMap((q: any) => { const g = m.toField(q, q.t); return g ? [{ t: q.t, ...g }] : []; })).filter((q) => q.t >= p.start && q.t <= p.end), d = l.map((q) => Math.max(-q.y, q.y - F.width, -q.x, q.x - F.length)), far = d.filter((x) => x > 1); all += l.length; off1 += far.length; off3 += d.filter((x) => x > 3).length;
+    if (far.length > 3) { const k = l.filter((_, j) => d[j] > 1); rows.push(`   ${i} ${t.side}${t.id === p.passerId ? ' QB' : ''} ${(far.length / 10).toFixed(1)} s of ${(l.length / 10).toFixed(1)}, most ${Math.max(...far).toFixed(1)} yd, ${k[0].t.toFixed(1)}-${k.at(-1)!.t.toFixed(1)} at ${k[0].x.toFixed(0)},${k[0].y.toFixed(0)}; guess ${t.points.filter((q: any) => q.t >= k[0].t && q.t <= k.at(-1)!.t && q.by === 'guess').length}/${t.points.filter((q: any) => q.t >= k[0].t && q.t <= k.at(-1)!.t).length}`); } }
+  console.log(`${p.start.toFixed(1)}-${p.end.toFixed(1)} snap ${p.moments.snap} ball at ${v.at.x.toFixed(1)},${v.at.y.toFixed(1)} cam ${JSON.stringify(v.known)} h ${v.height}`); rows.forEach((r) => console.log(r)); }
+console.log(`moments ${all}, >1 yd off ${(100 * off1 / all).toFixed(1)}%, >3 yd ${(100 * off3 / all).toFixed(1)}%`);

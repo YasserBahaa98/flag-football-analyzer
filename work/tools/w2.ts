@@ -1,0 +1,6 @@
+import { readFileSync } from 'node:fs'; import { findPlays, shotStarts } from '/home/user/flag-football-analyzer/src/auto/plays'; import { pad } from '/home/user/flag-football-analyzer/src/auto/run';
+const L = JSON.parse(readFileSync('uploads/fb264d54-speed-report_2.json', 'utf8')), l: any[] = [0, 142, 284, 426].flatMap((k) => JSON.parse(readFileSync(`l${k}.json`, 'utf8')));
+const b = L.beats.map(([t, run, people, cut]: number[]) => ({ t, run: run ?? NaN, people, cut: !!cut, link: l.find((q) => Math.abs(q.t - t) < 0.02)?.link })); for (const i of [284, 568, 852]) if (b[i]) b[i].link = 1;
+const w = pad(findPlays(b), 566.79), st = shotStarts(b).map((i) => b[i].t), old = L.windows; console.log('shots', st.join(' ')); const s = (q: any) => `${q.start}-${q.end}`, A = old.map(s), B = w.map(s);
+console.log('same', A.filter((q: string) => B.includes(q)).length, 'of', A.length); console.log('only report', A.filter((q: string) => !B.includes(q)).join('  ')); console.log('only here  ', B.filter((q) => !A.includes(q)).join('  '));
+const f = findPlays(b); for (let i = 1; i < f.length; i++) if (f[i].from === f[i - 1].from) console.log('same shot', f[i].from, 'starts', f[i - 1].start, f[i].start, 'gap', f[i].start - f[i - 1].start, 'strength', f[i - 1].strength.toFixed(2), f[i].strength.toFixed(2));

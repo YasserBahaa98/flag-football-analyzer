@@ -1,0 +1,8 @@
+import { createRequire } from 'node:module'; import http from 'node:http'; import fs from 'node:fs'; const { chromium } = createRequire('/home/user/flag-football-analyzer/')('playwright');
+const F = '/home/user/flag-football-analyzer', [,, model, eps = 'webgpu,wasm', size = '1280x720'] = process.argv, [W, H] = size.split('x').map(Number);
+const type = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm' };
+const srv = http.createServer((q, r) => { const u = q.url.split('?')[0]; const p = u === '/' ? null : u.startsWith('/ort/') ? `${F}/node_modules/onnxruntime-web/dist/${u.slice(5)}` : u === '/m.onnx' ? model : `.${u}`; r.setHeader('Cross-Origin-Opener-Policy', 'same-origin'); r.setHeader('Cross-Origin-Embedder-Policy', 'require-corp'); if (!p) { r.setHeader('content-type', 'text/html'); return r.end('<script src="/page.js"></script>'); } if (!fs.existsSync(p)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', type[p.split('.').pop()] ?? 'application/octet-stream'); r.end(fs.readFileSync(p)); }).listen(0);
+const b = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage(); p.on('pageerror', (e) => console.log('ERR', e.message)); p.on('console', (m) => m.type() !== 'log' && console.log(m.text().slice(0, 300)));
+await p.goto(`http://localhost:${srv.address().port}/`);
+for (const ep of eps.split(',')) try { console.log(await p.evaluate(([e, w, h]) => go('/m.onnx', e, w, h), [ep, W, H])); } catch (e) { console.log(ep, e.message.slice(0, 400)); }
+await b.close(); srv.close();
