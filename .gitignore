@@ -7,3 +7,5 @@ e2e/out/
 *.onnx
 # Our own small ball finder, trained on openly licensed pictures only.
 !src/ball/ball.onnx
+!src/board/find.onnx
+!src/board/read.onnx
