@@ -1,5 +1,5 @@
 // Going through a video a second time: which plays the app may replace, and which are someone's work.
-import type { Play, Track } from './types';
+import type { Play, Project, Track } from './types';
 
 /** Is everything about the throw still as the app read it? */
 export const sameBall = (p: Play) => { const s = p.auto?.saw; return p.result === s?.result && p.targetId === s?.targetId && p.moments.throw === s?.throw && p.moments.catch === s?.catch && (!p.takerId || p.takerId === s?.takerId); };
@@ -39,6 +39,26 @@ export function split(p: Play, k: Track, t: number, id: string) {
   if (s.takerId === had) s.takerId = id; if (!k.playerId && p.takerId === had) p.takerId = id; if (!k.playerId && s.targetId === had) { if (p.targetId === had) p.targetId = id; s.targetId = id; }
 }
 const overlap = (a: Play, b: Play) => a.gameId === b.gameId && Math.min(a.end, b.end) - Math.max(a.start, b.start) > 0.5 * Math.min(a.end - a.start, b.end - b.start);
+
+/** The video is about to be gone through again: marks the replays that will be replaced. The mark stays when that is broken off, so it can go on another day. */
+export function redo(p: Project, gameId: string) {
+  const g = p.games.find((q) => q.id === gameId)!; g.redo = true; g.searchedTo = undefined; for (const q of p.plays) if (q.gameId === gameId && q.auto) { if (byHand(q)) delete q.auto.old; else q.auto.old = true; }
+}
+/** Replays that wait for a new one to take their place. Not those somebody has worked on meanwhile. */
+export const waiting = (p: Project, gameId: string) => new Set(p.plays.filter((q) => q.gameId === gameId && q.auto?.old && !byHand(q)).map((q) => q.id));
+/** Up to this moment the video has been gone through, or to its end. Old replays with nothing new in their place go, unless nothing new was found at all. */
+export function doneTo(p: Project, gameId: string, until?: number) {
+  const g = p.games.find((q) => q.id === gameId)!, old = waiting(p, gameId), fresh = p.plays.some((q) => q.gameId === gameId && q.auto && !q.auto.old && !byHand(q));
+  // A play is stored from a little before its snap, and the snap can lie a few seconds from where the search first put it.
+  if (fresh) p.plays = p.plays.filter((q) => !old.has(q.id) || (until !== undefined && q.start >= until - NEAR));
+  g.searchedTo = until; if (until !== undefined) return; g.searched = true; g.redo = undefined; for (const q of p.plays) if (q.gameId === gameId && q.auto) delete q.auto.old;
+}
+/** What is there already when the search goes on at this moment: stretches that need not be looked at again, and the play before. */
+export function sofar(p: Project, gameId: string, from: number) {
+  const old = waiting(p, gameId), l = p.plays.filter((q) => q.gameId === gameId && !old.has(q.id) && q.start < from + NEAR).sort((a, b) => a.start - b.start), last = l.filter((q) => q.auto && q.moments.snap !== undefined).pop();
+  return { from, had: l.map(({ start, end }) => ({ start, end })), prior: last && { snap: last.moments.snap!, end: last.end, doubts: last.auto!.doubts } };
+}
+const NEAR = 5;
 
 /** The plays with a newly found one added in place of the `old` ones it covers. Null when it covers a play that has to stay. */
 export function takeIn(plays: Play[], made: Play, old: Set<string>): Play[] | null {

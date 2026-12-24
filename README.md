@@ -17,7 +17,7 @@ Open the app and press **Try the demo season**. It has three made-up games, so y
 ## Filming: this matters most
 
 1. **Stay in one spot at the side of the field, as high as you safely can.** A stand, a ladder platform or a tall tripod all help a lot. Turning the camera to follow the play is fine. Walking with it is not.
-2. **Keep every player in the picture.** Someone who is never filmed cannot appear in the replay. Avoid zooming.
+2. **Keep every player in the picture.** Someone who is never filmed cannot appear in the replay. Avoid zooming. After five plays the app says so if too many players were outside the picture or the shirts look alike.
 3. **Do not cut the video during a play.** Edited highlights with close-ups and several cameras mostly cannot be turned into replays.
 4. **Turn the phone sideways**, and use 1080p or better.
 5. **Give the two teams clearly different shirt colours.** Painted yard lines help too: with them the yards are measured, without them they are estimated.
@@ -28,7 +28,7 @@ Open the app and press **Try the demo season**. It has three made-up games, so y
 
 Use Chrome or Edge on a computer for the film work. Reports are made for phones.
 
-1. **Film room.** Add a game, set how many play on each side, and choose the video. The app works through it and adds each play as soon as it is ready. Keep the page open. You can use other pages meanwhile. After the app has been improved, press **Go through the video again**: new replays take the place of the old ones, and plays you tagged, named or marked stay. The bin next to the game's name deletes a game.
+1. **Film room.** Add a game, set how many play on each side, and choose the video. The app works through it and adds each play as soon as it is ready. A video of more than about four and a half minutes is done in stretches of three minutes, so the first replays can be watched while the rest is still being worked on. Keep the page open. You can use other pages meanwhile. If the page was closed or you pressed Stop, choose the video again and press **Go on from there**: it carries on at the last finished stretch. After the app has been improved, press **Go through the video again**: new replays take the place of the old ones, and plays you tagged, named or marked stay. The bin next to the game's name deletes a game.
 2. **Say which shirts are yours** when it asks. It then knows your team in the other plays too.
 3. **Check the plays.** Each one lists what the app was unsure about, such as the exact snap or the direction. In **Players**, click someone to say who it is, and fix mistakes with *Join*, *Split* and *Correct by clicking*. In **Field**, yellow lines are drawn over the real video so you can see whether the app understood the ground. The app reads the snap, the throw, the catch and who had the ball from the video. In **Tag**, correct what is wrong and add the rest. The app also guesses who pulled the flag; that guess is often wrong, so it carries a question mark.
    - **By hand:** you can still mark where a play starts and ends, match 4 spots on the field when the camera stands still, and trace players yourself. **Do it all for me** builds the replay for a play you marked.

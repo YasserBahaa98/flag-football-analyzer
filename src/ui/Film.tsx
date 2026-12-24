@@ -6,7 +6,7 @@ import { cameraMoved, getEngine, grayFrame, packGray, suggestTracks, type Progre
 import { clock, Jersey, Modal, outcome, playNumber, playTitle, Seg, who } from './bits';
 import { Thumb } from './charts';
 import { Icon, PlayIcon } from './icons';
-import { AutoBar, AutoNote, canAuto, flipPlay, sizeOf, startAuto, stopAuto, tookSnap, useJob } from './auto';
+import { AutoBar, AutoNote, canAuto, FilmTips, flipPlay, sizeOf, startAuto, stopAuto, tookSnap, useJob } from './auto';
 import { byHand, giveName, join, split, unchecked } from '../core/again';
 import { gameFromFile, NEW_GAME, oldAutoName } from '../core/name';
 import { trailAt, viewMap } from '../core/view';
@@ -98,6 +98,7 @@ export function OpenVideo({ game }: { game: Game }) {
       {fresh && <div class="row" style="justify-content:center"><label class="row small">Players on each side <select class="in" style="width:auto" value={String(sizeOf(proj))} onChange={(e) => { const v = Number(e.currentTarget.value); edit((p) => { p.size = v; }); }}>{[4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n}</option>)}</select></label><label class="check small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.currentTarget.checked)} />Find the plays for me</label></div>}
       <input ref={input} type="file" accept="video/*,.mp4,.mov,.m4v,.webm" class="sr" aria-label="Choose video file" onChange={(e) => open(e.currentTarget.files?.[0])} />
       <button class="btn go big" disabled={state === 'opening'} onClick={() => input.current?.click()}>{state === 'opening' ? 'Opening…' : 'Choose video'}</button>
+      {!game.video && <FilmTips />}
       {other && <div class="note warn" role="alert" style="text-align:left"><b>This looks like a different video.</b><br />"{other.name}" is {clock(other.s.duration)} long, but this game's video was {clock(game.video!.duration)}. Your plays would show at the wrong moments. Choose the original file, or <button class="link" onClick={() => use(other.s, other.name)}>use this one anyway</button>.</div>}
       {state === 'bad' && <div class="note err" role="alert" style="text-align:left"><b>This browser cannot read that video format.</b><br />iPhones often record in HEVC, which some browsers cannot open. Either open this page in Safari or Edge, or convert the file to MP4 (H.264) with a free tool such as HandBrake. For next time: iPhone Settings, Camera, Formats, Most Compatible.</div>}
     </div>

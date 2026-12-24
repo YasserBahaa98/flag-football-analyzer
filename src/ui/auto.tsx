@@ -1,9 +1,10 @@
 // The automatic pass over a game video. It keeps going while you look at other pages.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { AutoRun, toPlay, type Skipped, type Step } from '../auto/run';
 import type { Made } from '../auto/make';
 import { viewMap } from '../core/view';
-import { findAgain, byHand, sameBall, takeIn } from '../core/again';
+import { doneTo, findAgain, byHand, redo, sameBall, sofar, takeIn, waiting } from '../core/again';
+import { advice } from '../core/advice';
 import { care, failures, type Care } from '../core/care';
 import type { Doubt, Game, Play, Project, Side } from '../core/types';
 import { crowd, noBall, lines, type RunLog } from '../auto/log';
@@ -13,7 +14,7 @@ import { Icon } from './icons';
 import { edit, editPlay, getProject, href, placeGame } from './store';
 import { DemoSource, VideoSource, type Source } from './source';
 
-type Job = { run?: { cancel(): void }; step?: Step; /** What came of reading only the score board. */ board?: string; done?: { made: number; skipped: Skipped[]; stopped?: boolean }; error?: string; playId?: string; log?: RunLog };
+type Job = { run?: { cancel(): void }; step?: Step; /** What came of reading only the score board. */ board?: string; done?: { made: number; skipped: Skipped[]; stopped?: boolean }; /** The replays made so far, while it goes on. */ found?: { n: number; first?: string }; error?: string; playId?: string; log?: RunLog };
 const jobs = new Map<string, Job>(), subs = new Set<() => void>();
 const set = (id: string, j: Job) => { jobs.set(id, j); subs.forEach((s) => s()); };
 export function useJob(gameId: string): Job | undefined {
@@ -62,16 +63,18 @@ export async function readScores(game: Game, source: VideoSource) {
   const r = await scoreboard(game, copy, undefined, stop.signal, home, (step) => set(game.id, { run, step })).catch(() => undefined); copy.dispose(); set(game.id, { board: r?.note ?? 'stopped' });
 }
 
-/** Starts on a second copy of the video, so the one on screen stays yours. With a play, only that play is done again. With `again`, the whole video is gone through once more: new replays take the place of the old ones, except where someone has worked on them. */
-export async function startAuto(game: Game, source: VideoSource, play?: Play, again = false) {
+/** Starts on a second copy of the video, so the one on screen stays yours. With a play, only that play is done again. With `again`, the whole video is gone through once more: new replays take the place of the old ones, except where someone has worked on them. `from` goes on where it was broken off. */
+export async function startAuto(game: Game, source: VideoSource, play?: Play, again = false, from = 0) {
   const copy = await second(game, source); if (!copy) return;
-  const proj = getProject(), old = new Set(again ? proj.plays.filter((p) => p.gameId === game.id && !byHand(p)).map((p) => p.id) : []), found: { n: number } = { n: 0 }, away = () => { if (document.hidden) run.log.hidden = true; };
+  if (again && !from) edit((p) => redo(p, game.id), false);
+  const proj = getProject(), found: { n: number; first?: string } = { n: 0 }, away = () => { if (document.hidden) run.log.hidden = true; };
   /** The game, as soon as its own team is open: you may be looking at the demo season meanwhile. Nothing if the game was deleted. */
   const home = async (): Promise<Game | undefined> => { while (getProject().id !== proj.id && !run.stopped) await new Promise((r) => setTimeout(r, 300)); return getProject().id === proj.id ? getProject().games.find((q) => q.id === game.id) : undefined; };
   const run: AutoRun = new AutoRun({
     source: copy, field: proj.field, size: sizeOf(proj), onStep: (step) => { const j = jobs.get(game.id); if (j?.run === run) set(game.id, { ...j, step }); },
     onPlay: async (m) => {
-      const g = await home(); if (!g) return;
+      // Stopped before this one could be put in its place: then nothing after it counts as done either.
+      const g = await home(); if (!g) { if (run.stopped) throw new DOMException('Stopped', 'AbortError'); return; }
       const pics = m.colors && !g.faces ? await faces(copy, m).catch(() => undefined) : undefined; if (pics && !await home()) return; const made = toPlay(m, g);
       edit((p) => { const q = p.games.find((x) => x.id === game.id)!; if (m.colors && !q.shirts) { q.shirts = { us: m.colors.offence, them: m.colors.defence }; if (pics) q.faces = pics; } }, false);
       if (play) { editPlay(play.id, (p) => {
@@ -80,15 +83,19 @@ export async function startAuto(game: Game, source: VideoSource, play?: Play, ag
         if (free) { p.result = made.result; p.targetId = made.targetId; p.moments.throw = made.moments.throw; p.moments.catch = made.moments.catch; } else findAgain(p, before, mine, made.tracks, { was, now: p.offense }, made.auto?.saw?.turned ? made.takerId ?? made.auto.saw.takerId : undefined);
       }); edit((p) => { placeGame(p, game.id); }, false); }
       // Plays you cut yourself are left alone.
-      else edit((p) => { const n = takeIn(p.plays, made, old); if (n) { p.plays = n; found.n++; placeGame(p, game.id); } }, again);
+      else edit((p) => { const n = takeIn(p.plays, made, waiting(p, game.id)); if (n) { p.plays = n; found.n++; found.first ??= made.id; placeGame(p, game.id); } }, again);
+      const j = jobs.get(game.id); if (!play && j?.run === run) set(game.id, { ...j, found: { ...found } });
     },
+    // A long video is done in stretches. Whatever is behind it stays, should the page be closed.
+    onDone: async (until) => { if (!play && until < copy.duration && await home()) edit((p) => doneTo(p, game.id, until), again); },
   });
   set(game.id, { run, playId: play?.id }); const { log } = run; document.addEventListener('visibilitychange', away);
   try {
-    const r = await run.run(play && { start: play.start, end: play.end });
-    if (!play && await home()) edit((p) => { p.games.find((q) => q.id === game.id)!.searched = true; if (found.n) p.plays = p.plays.filter((q) => !old.has(q.id) || byHand(q)); }, again);
-    if (r.made) { const b = await scoreboard(game, copy, play?.id, run.signal, home, (step) => set(game.id, { run, step, playId: play?.id })).catch(() => undefined); if (b) log.board = b; }
-    set(game.id, { done: { made: play ? r.made : found.n, skipped: r.skipped }, playId: play?.id, log });
+    const r = await run.run(play && { start: play.start, end: play.end }, from ? sofar(proj, game.id, from) : undefined);
+    if (!play && await home()) edit((p) => doneTo(p, game.id), again);
+    if (r.made || from) { const b = await scoreboard(game, copy, play?.id, run.signal, home, (step) => set(game.id, { run, step, playId: play?.id, found: play ? undefined : { ...found } })).catch(() => undefined); if (b) log.board = b; }
+    // Going on where it was broken off, the replays from before count as well.
+    set(game.id, { done: { made: play ? r.made : from ? getProject().plays.filter((p) => p.gameId === game.id && p.auto).length : found.n, skipped: r.skipped }, playId: play?.id, log });
   } catch (e) { set(game.id, (e as Error).name === 'AbortError' ? { done: { made: found.n, skipped: [], stopped: true }, playId: play?.id } : { error: log.error = (e as Error).message, playId: play?.id, log }); }
   document.removeEventListener('visibilitychange', away); copy.dispose();
 }
@@ -109,7 +116,25 @@ function CardLoad() {
     {([['normal', 'Normal', 'One piece of work at a time, with a rest after each. At most 80 % of the time.'], ['gentle', 'Gentle', 'Working at most half of the time, so it stays cooler and quieter. It takes longer.'], ['off', 'Do not use it for the search', 'The processor does the work. Much slower, and the ball may be left out.']] as [Care, string, string][]).map(([k, name, what]) => <label key={k} class="check"><input type="radio" name="card" checked={v === k} onChange={() => set(care(k))} /><span><b>{name}.</b> {what}</span></label>)}
     <span class="muted">The app takes longer rests when the card slows down, leaves it alone after two failures, and lets go of it when the search is done. A web page cannot read the temperature; the card watches that itself.{failures() > 1 ? ' It failed twice today, so the processor is used until you reload the page.' : ''}</span></div></details>;
 }
+/** A place in a long video, to the second. */
+const place = (t: number) => clock(Math.floor(t)).slice(0, -2);
 const left = (s?: number) => (s === undefined ? '' : s < 90 ? `About ${Math.max(5, Math.ceil(s / 5) * 5)} seconds left` : `About ${Math.ceil(s / 60)} minutes left`);
+/** How to film a game so that the app can read it. */
+export function FilmTips() {
+  return <details class="small" style="text-align:left"><summary>How to film a game</summary><ul style="margin:6px 0 0;padding-left:18px">
+    <li><b>All the players in the picture, all the time.</b> This matters most. Do not zoom in on the passer: the receivers and the catch are lost.</li>
+    <li><b>From one spot at the side, near the middle of the field, as high as you safely can.</b> A stand or a tall tripod helps the app tell players apart.</li>
+    <li><b>Turn the camera slowly</b> and do not walk with it. It does not have to follow the ball closely.</li>
+    <li><b>Two clearly different shirt colours.</b> Bibs do the job.</li>
+    <li><b>Some lines or cones in the picture,</b> so that the app can measure yards.</li>
+    <li><b>Phone sideways, in 1080p or better.</b> The whole game in one video is best. On an iPhone, choose Settings, Camera, Formats, Most Compatible.</li></ul></details>;
+}
+/** Says why the replays of this video are worse than they could be. Nothing when it was filmed well. */
+function Advise({ plays, size }: { plays: Play[]; size: number }) {
+  const l = useMemo(() => advice(plays, size), [plays.length, size]); if (!l.length) return null;
+  return <div class="note warn stack" role="status" style="gap:6px"><b>This video is hard to read, so check the replays with care.</b>
+    {l.map((a) => <span key={a.kind}>{a.kind === 'cut off' ? `Only about ${a.seen} of the ${a.of} players were in the picture at the start of most plays. Throws to the others are missed. Next time, film from further away or zoom out.` : 'The shirts of the two teams look alike, so players may be on the wrong side and the wrong player may have the ball. Next time, bibs for one team would help.'}</span>)}<FilmTips /></div>;
+}
 export function AutoBar({ proj, game, source }: { proj: Project; game: Game; source: Source }) {
   const job = useJob(game.id), own = proj.plays.filter((p) => p.gameId === game.id && byHand(p)).length, plays = proj.plays.filter((p) => p.gameId === game.id && p.auto).sort((a, b) => a.start - b.start), s = job?.step, first = plays[0];
   if (!canAuto(source)) return null;
@@ -117,15 +142,18 @@ export function AutoBar({ proj, game, source }: { proj: Project; game: Game; sou
   return (
     <>
       {job?.run ? <div class="panel stack auto" role="status">
-        <div class="row between"><b>{!s || s.stage === 'model' ? 'Getting the AI ready (a download the first time only)' : s.stage === 'search' ? `Looking for plays: ${clock(s.done)} of ${clock(s.total)}` : s.stage === 'board' ? 'Reading the score board' : job.playId ? 'Following the players on this play' : `Building replay ${s.play} of ${s.plays}`}</b><button class="btn sm" onClick={() => job.run!.cancel()}>Stop</button></div>
-        <progress max={s?.total || 1} value={s?.total ? s.done : undefined} /><div class="row between small muted"><span>{s?.stage === 'model' && s.total ? `${(s.done / 1e6).toFixed(0)} of ${(s.total / 1e6).toFixed(0)} MB` : left(s?.left)}</span><span>Keep this page open. You can use the rest of the app meanwhile.</span></div></div>
+        <div class="row between"><b>{!s || s.stage === 'model' ? 'Getting the AI ready (a download the first time only)' : s.stage === 'search' ? `Looking for plays: ${place(s.done)} of ${place(s.total)}` : s.stage === 'board' ? 'Reading the score board' : job.playId ? 'Following the players on this play' : s.all === undefined ? `Building replay ${s.play} of ${s.plays}` : `Building the replays up to ${place(s.upTo!)} of ${place(source.duration)}`}</b><button class="btn sm" onClick={() => job.run!.cancel()}>Stop</button></div>
+        <progress max={s?.all !== undefined ? 1 : s?.total || 1} value={s?.all ?? (s?.total ? s.done : undefined)} /><div class="row between small muted"><span>{s?.stage === 'model' && s.total ? `${(s.done / 1e6).toFixed(0)} of ${(s.total / 1e6).toFixed(0)} MB` : s?.all !== undefined && s.left === undefined ? 'The time left is known after the first replays' : left(s?.left)}</span><span>Keep this page open. You can use the rest of the app meanwhile.</span></div>
+        {job.found?.first && !job.playId && <span><b>{job.found.n} {job.found.n === 1 ? 'replay is' : 'replays are'} ready so far.</b> <a href={href('replay', { play: job.found.first })}>Watch the first one</a></span>}</div>
         : job?.board ? <div class="note" role="status">{job.board.startsWith('read') ? <><b>The score board was read.</b> Catches that brought no points were put right, and the downs were filled in where they were empty.</> : job.board === 'no score board' ? 'No score board was found in this video, so nothing was changed.' : 'Reading the score board stopped, so nothing was changed.'}</div>
-        : job?.error ? <div class="note err" role="alert"><b>The automatic part stopped.</b> {job.error}. The first use needs an internet connection to fetch the AI. <button class="link" onClick={() => startAuto(game, source, proj.plays.find((p) => p.id === job.playId))}>Try again</button> You can also cut plays and follow players by hand.{job.log && <Report log={job.log} />}</div>
+        : job?.error ? <div class="note err" role="alert"><b>The automatic part stopped.</b> {job.error}. The first use needs an internet connection to fetch the AI. <button class="link" onClick={() => (job.playId ? startAuto(game, source, proj.plays.find((p) => p.id === job.playId)) : startAuto(game, source, undefined, !!game.redo, game.searchedTo))}>Try again</button> You can also cut plays and follow players by hand.{job.log && <Report log={job.log} />}</div>
           : job?.done && job.playId ? (job.done.made ? null : <div class="note warn" role="status">This play could not be built. {job.done.skipped[0] ? WHY[job.done.skipped[0].why] : ''}</div>)
-          : job?.done ? <div class="note" role="status">{job.done.made ? <><b>{job.done.made} {job.done.made === 1 ? 'replay is' : 'replays are'} ready.</b> {first && <a href={href('replay', { play: first.id })}>Watch the first one</a>}</> : job.done.stopped ? 'Stopped. Nothing was changed.' : job.log && job.log.beats.length > 4 && crowd(job.log) < 4 ? <><b>The AI saw hardly anyone in this video.</b> If you can see the players clearly yourself, something went wrong in the app. The speed report below shows what.</>
+          : job?.done ? <div class="note" role="status">{job.done.made ? <><b>{job.done.made} {job.done.made === 1 ? 'replay is' : 'replays are'} ready.</b> {first && <a href={href('replay', { play: first.id })}>Watch the first one</a>}</> : job.done.stopped ? <>Stopped.{!plays.length && !game.searchedTo && <> <button class="link" onClick={() => startAuto(game, source)}>Start again</button></>}</> : job.log && job.log.beats.length > 4 && crowd(job.log) < 4 ? <><b>The AI saw hardly anyone in this video.</b> If you can see the players clearly yourself, something went wrong in the app. The speed report below shows what.</>
             : <><b>No plays could be built from this video.</b> It works best filmed from the side with all the players in the picture. You can cut plays by hand under the video.</>}
             {job.done.skipped.length > 0 && <details style="margin-top:6px"><summary>{job.done.skipped.length} other {job.done.skipped.length === 1 ? 'stretch was' : 'stretches were'} looked at and left out</summary><p class="small muted">If one of these is a real play, mark its start and end yourself, then press "Do it all for me" under Players.</p>{job.done.skipped.map((p) => <div key={p.start}><button class="link num" onClick={() => { source.pause(); void source.seek(p.start); }}>{clock(p.start)}</button> {WHY[p.why]}</div>)}</details>}{job.done.made > 0 && job.log && noBall(job.log) && <p class="small"><b>The ball could not be looked for all the way.</b> {/too long without/.test(job.log.ball!.note) ? 'It needs a graphics card, and none could be used here.' : /by jumping/.test(job.log.ball!.note) ? 'This video can only be read by jumping about in it, which is too slow for that.' : 'Something went wrong in the app.'} Without it, the replays show who probably had the ball, and throws have to be marked by hand. The speed report below says what happened.</p>}{job.log && <Report log={job.log} />}</div>
-            : !game.searched && !plays.length ? <div class="panel stack"><b>The app can find the plays and build the 3D replays by itself.</b><button class="btn go" onClick={() => startAuto(game, source)}>Find plays for me</button></div> : null}
+            : !game.searched && !plays.length && !game.searchedTo ? <div class="panel stack"><b>The app can find the plays and build the 3D replays by itself.</b><button class="btn go" onClick={() => startAuto(game, source)}>Find plays for me</button></div> : null}
+      {!job?.run && !!game.searchedTo && <div class="panel stack"><b>The plays up to {place(game.searchedTo)} of {place(source.duration)} are done.</b><span class="small muted">The search was broken off there.</span><div class="row"><button class="btn go" onClick={() => startAuto(game, source, undefined, !!game.redo, game.searchedTo)}>Go on from there</button></div></div>}
+      {!job?.playId && <Advise plays={plays} size={sizeOf(proj)} />}
       {!job?.run && <CardLoad />}
       {!job?.run && plays.length > 0 && <div class="row">{!game.board && <button class="btn sm" title="If the video shows the score, the app can use it to tell drops from catches" onClick={() => readScores(game, source)}>Read the score board</button>}<button class="btn sm" data-tour="again" onClick={() => { if (confirm(`Go through the whole video again?\n\nNew replays take the place of the old ones.${own ? ` The ${own} ${own === 1 ? 'play' : 'plays'} you tagged, named or marked yourself will stay as ${own === 1 ? 'it is' : 'they are'}.` : ''}`)) void startAuto(game, source, undefined, true); }}><Icon n="repeat" s={16} />Go through the video again</button><span class="small muted">Useful after the app has been improved.</span></div>}
       {ask && <div class="panel stack"><b>Which team is {proj.teamName}?</b><div class="row">{(['us', 'them'] as Side[]).map((k) => <button key={k} class="btn team-pick" onClick={() => { if (k === 'them') swapGame(game.id); edit((p) => { p.games.find((g) => g.id === game.id)!.teamKnown = true; }, false); }} aria-label={k === 'us' ? 'First team' : 'Second team'}>{game.faces?.[k] && <img src={game.faces[k]} alt="" width="60" height="80" />}<i style={{ background: `rgb(${game.shirts![k]?.map(Math.round).join(',')})` }} />These shirts</button>)}</div></div>}

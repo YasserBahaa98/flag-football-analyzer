@@ -18,7 +18,7 @@ export type Game = {
   /** Average shirt colours, learned from the video. */
   shirts?: Partial<Record<Side, [number, number, number]>>;
   /** Set once the whole video has been searched for plays. */
-  searched?: boolean; /** The video was looked through for a score board. */ board?: boolean;
+  searched?: boolean; /** The search was broken off. All plays that start before this moment of the video, in seconds, are done. */ searchedTo?: number; /** The video is being gone through again, or that was broken off. */ redo?: boolean; /** The video was looked through for a score board. */ board?: boolean;
   /** A small picture of one player from each team, and whether you have said which one is yours. */
   faces?: Partial<Record<Side, string>>; teamKnown?: boolean;
 };
@@ -50,7 +50,7 @@ export type Play = {
   mappingId?: string;
   cameraMoved?: boolean;
   /** Set when the app made this play by itself. */
-  view?: View; auto?: { doubts: Doubt[]; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean; board?: Board; saw?: Saw; /** Set once a person has said that the throw and the catch were read right. */ agreed?: boolean };
+  view?: View; auto?: { doubts: Doubt[]; /** Made before the video was gone through again: a new replay takes its place. */ old?: true; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean; board?: Board; saw?: Saw; /** Set once a person has said that the throw and the catch were read right. */ agreed?: boolean };
   tracks: Track[]; drawings: Drawing[]; comments: Comment[];
 };
 

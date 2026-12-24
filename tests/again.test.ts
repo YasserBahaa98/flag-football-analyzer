@@ -1,10 +1,10 @@
-import { expect, test } from 'vitest';
-import { byHand, takeIn, unchecked } from '../src/core/again';
+import { describe, expect, it, test } from 'vitest';
+import { byHand, doneTo, redo, sofar, takeIn, unchecked, waiting } from '../src/core/again';
 import { invalidate, playerStats, success, teamStats } from '../src/core/analyze';
 import { allInfos } from '../src/core/export';
 import { emptyProject, type Result } from '../src/core/types';
 import { trailAt, viewMap } from '../src/core/view';
-import type { Play, View } from '../src/core/types';
+import type { Play, Project, View } from '../src/core/types';
 
 const play = (id: string, start: number, end: number, more: Partial<Play> = {}): Play => ({ id, gameId: 'g', start, end, offense: 'us', dir: 1, moments: { snap: start + 1 }, auto: { doubts: [] }, tracks: [], drawings: [], comments: [], ...more });
 
@@ -49,4 +49,18 @@ test('a result only the app has read is shown, but counts in no statistics until
   for (const p of all) { p.auto!.agreed = true; invalidate(p); } expect(all.map(unchecked)).toEqual([false, false, false]); expect(numbers(all)).toEqual([2, 3, 1, 3, 3]); expect(all.map(byHand)).toEqual([true, true, true]);
   // Correcting it, or saying how far it went, is agreeing too. What a person set by hand always counts.
   expect(unchecked(read('d', 'complete', { gain: 5 }))).toBe(false); expect(unchecked({ ...read('e', 'complete'), result: 'incomplete' })).toBe(false); expect(unchecked(play('f', 0, 8, { result: 'incomplete' }))).toBe(false);
+});
+
+describe('going through a video again, with a break in the middle', () => {
+  const season = (): Project => ({ id: 'p', games: [{ id: 'g' }], plays: [play('a', 10, 18), play('b', 150, 158), play('c', 158, 166), play('d', 300, 308)], players: [] }) as unknown as Project, ids = (p: Project) => p.plays.map((q) => q.id), add = (p: Project, m: Play) => { const l = takeIn(p.plays, m, waiting(p, 'g')); if (l) p.plays = l; return !!l; };
+  it('replaces the old replays bit by bit, and goes on where it was', () => {
+    const p = season(); redo(p, 'g'); expect(p.games[0].redo).toBe(true); expect(waiting(p, 'g').size).toBe(4);
+    expect(add(p, play('a2', 10.4, 18))).toBe(true); expect(add(p, play('b2', 150.2, 158))).toBe(true); doneTo(p, 'g', 160); expect(ids(p).sort()).toEqual(['a2', 'b2', 'c', 'd']); expect(p.games[0].searchedTo).toBe(160); // `c` may still get a new one in the next stretch
+    const s = sofar(p, 'g', 160); expect(s.had).toEqual([{ start: 10.4, end: 18 }, { start: 150.2, end: 158 }]); expect(s.prior!.end).toBe(158);
+    // The next day.
+    expect(add(p, play('c2', 161, 167))).toBe(true); doneTo(p, 'g'); expect(ids(p).sort()).toEqual(['a2', 'b2', 'c2']); expect(p.games[0]).toMatchObject({ searched: true }); expect(p.games[0].searchedTo).toBeUndefined(); expect(p.games[0].redo).toBeUndefined(); expect(waiting(p, 'g').size).toBe(0);
+  });
+  it('never removes a new replay just after the border', () => { const p = season(); redo(p, 'g'); add(p, play('c2', 161, 167)); doneTo(p, 'g', 160); doneTo(p, 'g', 340); expect(ids(p)).toContain('c2'); });
+  it('leaves alone what somebody has worked on, also when they do so meanwhile', () => { const p = season(); redo(p, 'g'); p.plays[3].gain = 7; add(p, play('a2', 10.4, 18)); expect(add(p, play('d2', 300, 308))).toBe(false); doneTo(p, 'g'); expect(ids(p).sort()).toEqual(['a2', 'd']); });
+  it('keeps the old ones when nothing new was found at all', () => { const p = season(); redo(p, 'g'); doneTo(p, 'g', 160); doneTo(p, 'g'); expect(ids(p)).toEqual(['a', 'b', 'c', 'd']); expect(p.plays.some((q) => q.auto?.old)).toBe(false); });
 });

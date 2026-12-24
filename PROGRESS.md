@@ -49,3 +49,7 @@ The search for the ball on a real graphics card (it failed on the first one trie
 
 ## Resuming work
 `npm install && npm run build && npm test && npm run e2e`. Real footage and model files are never committed, except our own small `src/ball/ball.onnx`, which was trained on openly licensed pictures only. The two small files in `src/board` are PP-OCRv5 (Apache 2.0), with the big numbers stored in half precision; the engine turns them back when it starts. Before pushing, build from a fresh clone: ignored files are missing there.
+
+**Watching while it works:** a long video is worked through in stretches of three minutes, so the first replays are there early. A search that was stopped, or whose page was closed, goes on at the last finished stretch. In six recordings the stretches found every play that the search over the whole video finds.
+
+**Filming check:** the app says when a video was filmed in a way it cannot read well, and how to film the next one.

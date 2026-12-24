@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import { checkCard } from './card.mjs';
+import { checkEarly } from './early.mjs';
 import { checkTour } from './tour.mjs';
 if (!existsSync('e2e/out/play.mp4')) await import('./fixture.mjs');
 
@@ -111,8 +112,8 @@ try {
   const smooth = async () => { await page.click('[aria-label="Lines and view"]'); await page.click('text=Smooth lines'); await page.keyboard.press('Escape'); await page.waitForSelector('.pop', { state: 'detached' }); };
   await smooth(); const exact = await pic(); await smooth(); ok('smooth lines can be switched off and on', exact !== one && (await pic()) === one);
   const ways = await page.locator('select[aria-label="Ball"] option').count(); await page.selectOption('select[aria-label="Ball"]', { index: ways - 1 }); await page.selectOption('select[aria-label="Other players"]', 'stay');
-  await page.click('text=Play my version'); await page.waitForTimeout(900); const t3 = await at(); await page.keyboard.press(' '); await page.waitForTimeout(100); await pull(-60, 30);
-  ok('what if: plays the new version, and can branch again from it', ways > 2 && t3 > t2 + 0.3 && (await page.locator('.tip3d').innerText()).includes('yards, about'));
+  await page.click('text=Play my version'); let t3 = t2; for (let i = 0; i < 40 && t3 <= t2 + 0.3; i++) { await page.waitForTimeout(150); t3 = await at(); } await page.keyboard.press(' '); await page.waitForTimeout(100); await pull(-60, 30);
+  ok('what if: plays the new version, and can branch again from it', ways > 2 && t3 > t2 + 0.3 && (await page.locator('.tip3d').innerText()).includes('yards, about'), JSON.stringify({ ways, from: +t2.toFixed(2), after: +t3.toFixed(2) }));
   await page.keyboard.press('b'); await page.waitForTimeout(200); ok('what if: goes back to the real play where it was paused', (await page.locator('.whatif.on').count()) === 0 && (await at()) === t2 && (await pic()) === before);
   await page.click('.replay .play'); await page.waitForTimeout(500); await page.click('.cams >> text=Free roam'); await page.waitForTimeout(200); await page.keyboard.down('d'); await page.waitForTimeout(500); await page.keyboard.up('d'); const t4 = await at(); ok('free roam works while it plays', t4 > t2 + 0.5 || t4 >= Number(await page.locator('.tl input').getAttribute('max')) - 0.05);
   await page.waitForFunction(() => document.querySelector('.replay .play').textContent === 'Play', undefined, { timeout: 15000 }); await page.mouse.move(5, 5); const r0 = await pic(); await page.keyboard.down('w'); await page.waitForTimeout(500); await page.keyboard.up('w'); const r1 = await pic(); await page.mouse.move(b2.x + 20, b2.y + 40); await page.mouse.down(); await page.mouse.move(b2.x + 140, b2.y + 60, { steps: 5 }); await page.mouse.up(); ok('free roam moves with the keys and looks with the mouse', r1 !== r0 && (await pic()) !== r1);
@@ -184,6 +185,7 @@ try {
   const [still, picked] = await Promise.all([visit(false), visit(true)]); plain.close(); ok('the first visit speeds up the AI, but never loses a chosen video', still.fast && still.loads === 2 && picked.video === 1 && picked.loads === 1, JSON.stringify([still, picked]));
   await checkBall({ chromium, ok, url: 'http://localhost:5320/' }); await checkBoard({ chromium, ok, url: 'http://localhost:5320/' });
   await checkCard({ browser, ok, errors, url: 'http://localhost:5320/' });
+  await checkEarly({ browser, ok, errors, url: 'http://localhost:5320/', video: `${OUT}play.mp4` });
   await checkTour({ browser, ok, errors, url: 'http://localhost:5320/', video: `${OUT}play.mp4` });
   ok('no page errors', errors.length === 0, errors.join(' | '));
   ok('nothing was sent to the internet', outside.length === 0, outside.join(' '));

@@ -89,7 +89,7 @@ export function shotStarts(beats: Beat[]): number[] {
 /** Looks for snaps: moments when far more people run just after than just before. It lets doubtful ones through,
  *  because the detailed pass can tell a snap from people walking about, but it can never bring back a missed play.
  *  In edited videos a shot often starts just before the snap, so there is no standing still to compare with. */
-export function findPlays(beats: Beat[]): { start: number; end: number; strength: number; from: number; to: number }[] {
+export function findPlays(beats: Beat[]): { start: number; end: number; strength: number; /** So many more people run than just before. */ burst: number; from: number; to: number }[] {
   if (beats.length < 6) return []; const step = beats[1].t - beats[0].t, w = Math.max(2, Math.round(2.5 / step)), shots = shotStarts(beats), n = beats.length, avg = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
   // A fade between two shots can look like a crowd sprinting, so there is a limit to what one look can say.
   const run = beats.map((b, i) => Math.min(MOST, Number.isFinite(b.run) ? b.run : beats[i - 1]?.run || 0)), shot = (i: number) => { let k = 0; while (k + 1 < shots.length && shots[k + 1] <= i) k++; return [shots[k], shots.find((q) => q > i && (beats[q].link ?? 1) < 0.15) ?? n]; };
@@ -105,7 +105,7 @@ export function findPlays(beats: Beat[]): { start: number; end: number; strength
     const [s0, s1] = shot(i), level = avg(run.slice(i, i + w)), next = snaps.slice(k + 1).find((j) => (j - i) * step >= SOONEST || shot(j)[0] !== s0) ?? n, stop = Math.min(s1, i + Math.round(12 / step), next < n ? Math.max(i + 2, next - Math.round(1.5 / step)) : n); let b = i + Math.round(4 / step), quiet = 0;
     for (let q = i + 1; q <= Math.min(b, stop - 1); q++) if (beats[q].cut) { b = q; quiet = 9; }
     while (b < stop - 1 && quiet * step < 1.5 && !beats[b + 1].cut) { b++; quiet = run[b] < level * 0.45 ? quiet + 1 : 0; }
-    return { start: Math.max(beats[s0].t, beats[i].t - 1), end: Math.max(beats[i].t + 1, beats[Math.max(0, Math.min(b, stop - 1))].t + step), strength: rise[i] / top, from: beats[s0].t, to: Math.min(s1 < n ? beats[s1].t : Infinity, next < n ? Math.max(beats[shot(next)[0]].t, beats[next].t - 1) : Infinity) };
+    return { start: Math.max(beats[s0].t, beats[i].t - 1), end: Math.max(beats[i].t + 1, beats[Math.max(0, Math.min(b, stop - 1))].t + step), strength: rise[i] / top, burst: rise[i], from: beats[s0].t, to: Math.min(s1 < n ? beats[s1].t : Infinity, next < n ? Math.max(beats[shot(next)[0]].t, beats[next].t - 1) : Infinity) };
   });
 }
 /** Teams need longer than this, in seconds, from one snap to the next. A second burst of running before that, with no cut in between,
@@ -115,3 +115,27 @@ const SOONEST = 10;
 const FEW = 1.8;
 /** Ten players, and some for referees. */
 const MOST = 12;
+
+/** A long video is worked through in stretches of this many seconds, so the first replays are there long before the last picture has been looked at. */
+export const STRETCH = 180;
+/** What follows within this time, in seconds, can still change how long a play lasts, or whether it is one. */
+const SETTLED = 20;
+/** Where to pause the search, in seconds, to build the replays found so far. The last one is the end of the video. A short rest is not worth a pause of its own. */
+export function pauses(duration: number, from = 0): number[] {
+  const l: number[] = []; for (let t = from + STRETCH; t + STRETCH / 2 < duration; t += STRETCH) l.push(t); return [...l, duration];
+}
+/** The search went on to `seen`. Up to here nothing that comes later changes the plays any more. */
+export const settledBy = (seen: number, duration: number) => (seen >= duration ? duration : Math.max(0, seen - SETTLED));
+/** Two snaps in one shot are never closer than this, in seconds, so anything closer is the same one. */
+const APART = 5;
+/**
+ * The plays that start between two moments, going by everything seen so far. With more of the video seen, the same snap can be put a little
+ * earlier or later. So it also looks a little further back, and nothing is taken twice that was `had` before.
+ */
+export function playsIn(beats: Beat[], from: number, until: number, had: { start: number; end: number }[]): ReturnType<typeof findPlays> {
+  return findPlays(beats).filter((p) => p.start >= from - APART && p.start < until && !had.some((q) => Math.abs(q.start - p.start) < APART && Math.min(q.end, p.end) - Math.max(q.start, p.start) > 0.5 * Math.min(q.end - q.start, p.end - p.start)));
+}
+/** Has anything been seen that is as clear as a snap? Before that, during a warm-up for instance, every bit of running would pass for one, because all is measured against the strongest burst so far. */
+export const underWay = (beats: Beat[]) => findPlays(beats).some((p) => p.burst >= CLEAR);
+/** In seven recordings the strongest burst of the first three minutes was between 5.2 and 8.9 people. */
+const CLEAR = 4;
