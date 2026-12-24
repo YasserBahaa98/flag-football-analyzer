@@ -30,7 +30,7 @@ The search for the ball on a real graphics card (it failed on the first one trie
 ## Next, in order
 1. Run it on the team's own video. On a second game about half of the plays were fully right; the goal is 90 %. Every new score needs footage nobody has looked at.
 2. Get a new speed report from the computer with a graphics card, and one from a full game.
-3. Read the score board when the video has one: a catch in the end zone without a change in the score was a drop. Tell who came down with the ball when two players jump for it (the replay asks for now), tell dropped passes from caught ones, and get the flag pull right more often. These are the most common mistakes now (README.md has the counts).
+3. Use the score board for more than drops: which team is which, touchdowns the app missed, interceptions. Tell who came down with the ball when two players jump for it (the replay asks for now), tell dropped passes from caught ones, and get the flag pull right more often. These are the most common mistakes now (README.md has the counts).
 4. Follow players better when they come back into the picture: the pieces are found for 96 % of the moments, but only 87 % end up with the right player. Then, a mask per player where two of them cross.
 5. Check yards against 5 or more cones at measured spots.
 5. Watch a coach use it without help, and fix where they get stuck.
@@ -39,4 +39,4 @@ The search for the ball on a real graphics card (it failed on the first one trie
 8. Low, shaky video without lines: players are missed and the direction is often a guess.
 
 ## Resuming work
-`npm install && npm run build && npm test && npm run e2e`. Real footage and model files are never committed, except our own small `src/ball/ball.onnx`, which was trained on openly licensed pictures only. Before pushing, build from a fresh clone: ignored files are missing there.
+`npm install && npm run build && npm test && npm run e2e`. Real footage and model files are never committed, except our own small `src/ball/ball.onnx`, which was trained on openly licensed pictures only. The two small files in `src/board` are PP-OCRv5 (Apache 2.0), with the big numbers stored in half precision; the engine turns them back when it starts. Before pushing, build from a fresh clone: ignored files are missing there.

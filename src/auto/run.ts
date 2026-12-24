@@ -13,7 +13,7 @@ import { newLog, type RunLog, type Work } from './log';
 import { findPlays, type Beat } from './plays';
 import { jumpReader, openReader, type Frame, type Reader, type Shape, type Want } from './reader';
 
-export type Step = { stage: 'model' | 'search' | 'play'; done: number; total: number; play?: number; plays?: number; left?: number };
+export type Step = { stage: 'model' | 'search' | 'play' | 'board'; done: number; total: number; play?: number; plays?: number; left?: number };
 export type Window = { start: number; end: number };
 export type Skipped = Window & { why: Extract<Outcome, { why: unknown }>['why'] };
 type Color = [number, number, number];
@@ -69,6 +69,7 @@ export class AutoRun {
   /** People already found, by moment. The search and the detailed pass often need the very same picture. */
   private known = new Map<number, Promise<Seen[]>>();
   constructor(private o: { source: VideoSource; field: Field; size: number; onStep: (s: Step) => void; onPlay: (m: Made) => Promise<void> }) { const s = o.source; this.crops = halves(s.aspect); this.log = newLog(s.size(), s.duration); }
+  get signal() { return this.stop.signal; }
   get stopped() { return this.stop.signal.aborted; }
   cancel() { this.stop.abort(); this.shut(new DOMException('Stopped', 'AbortError')); }
   private shut(e: Error) { this.crew?.close(e); this.crew = null; this.ball?.close(); this.ball = null; this.reader?.close(); this.reader = null; }

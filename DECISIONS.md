@@ -117,6 +117,8 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **The replay asks when the film cannot tell.** In a contested catch both players fit the flight of the ball to within half a yard. A coach sees it at a glance, so one question with buttons is better than a guess. It is asked once, can be undone, and the answer stays when the video is gone through again.
 
+**The score settles what the film cannot show.** Whether a ball was caught is often hidden, but the score is not. The app reads the board at three moments of every play and only ever turns its own unchecked catches into drops, never the other way round. It keeps its hands off when the place on the pitch is a guess, when a flag pull was seen, or when the next play's teams are doubtful, because videos are cut together and plays may be missing. The reader is an existing free one; it runs on the processor, so the graphics card has no part in it.
+
 **The ball is shown only while there is something to go by.** It flies from the centre to the quarterback, and from there as the app read it from the video. Where the app did not look for the ball, it is hidden after 2.5 seconds unless a throw, catch or run is marked.
 
 **A second copy of the video is opened for the work**, so the one on screen stays free to use.

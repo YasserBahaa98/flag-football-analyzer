@@ -101,6 +101,10 @@ The last number went from 69 to 75 % after a mistake that this same test brought
 | Complete, incomplete or intercepted | 8 of 15 | 13 of 17 | 40 of 46 |
 | **Everything right** | **7 of 15** | 13 of 17 | 38 of 46 |
 | Everything right, with the version before | 5 of 15 | 9 of 17 | 32 of 46 |
+| Result, with the score board read too | 9 of 15 | 15 of 17 | 43 of 46 |
+| **Everything right, with the score board read too** | 8 of 15 | 14 of 17 | 40 of 46 |
+
+**The score board.** When the video shows the score, the app reads it (on the processor, about a minute per game) together with the clock and the down. Points stay on the board, so a "catch in the end zone" after which the score never changes was a drop. A good fourth down after which the other team has the ball at once was one too. The rows with the score board were tuned on both games: the rules were made while looking at all of these plays. They put six plays right and none wrong. On your own recordings without a score in the picture nothing changes. For games saved earlier, press **Read the score board** in the film room.
 
 **The first column is the fair one: on a new video, expect about half of the plays to be fully right**, and check who caught the ball. (Fifteen plays are few. The rule that finds plays at the start of a shot had been checked on this part of the video, but nothing else.) The second game is a highlights video, with far more interceptions and tipped balls than usual.
 
@@ -155,4 +159,4 @@ npm run e2e       # browser test, needs a build, ffmpeg and Playwright with Chro
 
 [DECISIONS.md](DECISIONS.md) explains why it is built this way. [PROGRESS.md](PROGRESS.md) says what is done and what is next.
 
-Uses RF-DETR (Apache 2.0) for finding people, onnxruntime-web, Three.js, Preact and Vite (MIT), and the Barlow typeface (OFL).
+Uses RF-DETR (Apache 2.0) for finding people, PP-OCRv5 by PaddlePaddle (Apache 2.0; stored here in half precision) for reading the score board, onnxruntime-web, Three.js, Preact and Vite (MIT), and the Barlow typeface (OFL).

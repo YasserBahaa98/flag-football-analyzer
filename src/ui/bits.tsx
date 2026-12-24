@@ -35,6 +35,10 @@ export function Modal({ title, onClose, wide, children }: { title: string; onClo
 export const playNumber = (proj: Project, play: Play) => proj.plays.filter((p) => p.gameId === play.gameId).sort((a, b) => a.start - b.start).indexOf(play) + 1;
 export const who = (proj: Project, id?: string) => proj.players.find((p) => p.id === id);
 export function playTitle(proj: Project, play: Play) { return `Play ${playNumber(proj, play)}${play.call ? `: ${play.call}` : ''}`; }
+/** The score, clock and down the video itself showed when the play began. */
+export function onBoard(p: Play): string | undefined {
+  const b = p.auto?.board; if (!b) return undefined; const l = [b.score && `${b.score[0]}–${b.score[1]}`, b.clock !== undefined && `${Math.floor(b.clock / 60)}:${String(b.clock % 60).padStart(2, '0')} on the clock`, p.down && `${['1st', '2nd', '3rd', '4th'][p.down - 1]} down`].filter(Boolean); return l.length ? l.join(', ') : undefined;
+}
 export function outcome(proj: Project, i: PlayInfo) {
   const p = i.play;
   if (!p.result) return 'Not tagged';

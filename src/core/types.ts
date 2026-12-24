@@ -18,7 +18,7 @@ export type Game = {
   /** Average shirt colours, learned from the video. */
   shirts?: Partial<Record<Side, [number, number, number]>>;
   /** Set once the whole video has been searched for plays. */
-  searched?: boolean;
+  searched?: boolean; /** The video was looked through for a score board. */ board?: boolean;
   /** A small picture of one player from each team, and whether you have said which one is yours. */
   faces?: Partial<Record<Side, string>>; teamKnown?: boolean;
 };
@@ -50,7 +50,7 @@ export type Play = {
   mappingId?: string;
   cameraMoved?: boolean;
   /** Set when the app made this play by itself. */
-  view?: View; auto?: { doubts: Doubt[]; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean; saw?: Saw; /** Set once a person has said that the throw and the catch were read right. */ agreed?: boolean };
+  view?: View; auto?: { doubts: Doubt[]; /** Set once the way the snap is read since version 1 was used. */ ball?: 1; /** Set once a person has said who took the snap. */ told?: boolean; board?: Board; saw?: Saw; /** Set once a person has said that the throw and the catch were read right. */ agreed?: boolean };
   tracks: Track[]; drawings: Drawing[]; comments: Comment[];
 };
 
@@ -68,7 +68,9 @@ export type View = {
   known?: { x?: 'paint' | 'camera' | 'plays'; y?: 'paint' | 'camera' | 'plays'; grid?: boolean };
 };
 /** What the app read from the ball in the video. The play starts out with the same values; where it says something else now, a person changed it. */
-export type Saw = { snap?: number; throw?: number; catch?: number; targetId?: string; result?: Result; /** The defender who caught an intercepted pass. */ takerId?: string; /** When the flag came off, and who pulled it. */ pull?: number; pullerId?: string; /** Everybody stopped right after the catch, so perhaps the ball was dropped. */ dead?: boolean };
+export type Saw = { snap?: number; throw?: number; catch?: number; targetId?: string; result?: Result; /** The defender who caught an intercepted pass. */ takerId?: string; /** When the flag came off, and who pulled it. */ pull?: number; pullerId?: string; /** Everybody stopped right after the catch, so perhaps the ball was dropped. */ dead?: boolean; /** The score board showed that it was no catch. */ board?: boolean };
+/** What the score board in the video said when the play began. The clock is in seconds. */
+export type Board = { score?: [number, number]; clock?: number; half?: number; down?: number };
 /** What the app worked out by itself and is not certain about. */
 export type Doubt = 'snap' | 'passer' | 'teams' | 'way' | 'yards' | 'people' | 'ball';
 
