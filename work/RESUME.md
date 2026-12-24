@@ -3,7 +3,9 @@ These notes, the research and the measuring tools were moved here from the priva
 
 # Latest state (24 Dec 2026, evening; read this first)
 - Live: `169911d`, long videos in stretches, "Go on from there", filming check. 268 unit tests, 79 browser checks.
-- Running: training of the ball AI (`tools/train/`, scripts keep the old scratchpad paths). Publish it only if both matches score better than 38/46 and 23/32.
+- Ball AI v2 (`work/v2.pt`, 116 minutes of training on CC0 film) is trained and NOT live. It sees the ball in 34.3 % of pictures of a throw (live 25.1 %) with fewer strong spots (15.6 against 19.5), but whole plays got worse: Spain 37/46 (live 38), Brazil 19/32 (live 23).
+- Two fixes chosen beforehand did not help: its confidence put on the old scale (37 and 19), both AIs combined (36 and 19).
+- New mistakes: 376, 88, 94, 138, 239.5. Throws are found in time; the ending (caught, dropped, intercepted) flips. So the ending rules are tuned to the live ball AI and these two matches, and 61/78 is optimistic for a new match. Next: make the ending rules steady, judged with BOTH ball AIs at once, so a rule only counts if it holds for each.
 
 # Before that (24 Dec 2026, 16:10 UTC)
 - Long videos in stretches of 3 minutes (first replays early, "Go on from there" after a stop) and the filming check: finished, reviewed independently (8 findings, all fixed, each with a test), 268 unit tests and 79 browser checks pass, a fresh copy builds. Last step before publishing: one real run on a 30 second clip (scratchpad perf/n10run), then push analyzer `main` and look at the live site.
