@@ -3,7 +3,6 @@ import { comeback, type Judge } from '../src/auto/comeback';
 import { flights, moving, type Look, type Spot } from '../src/auto/flight';
 import { toPicture } from '../src/auto/ground';
 import type { Path } from '../src/auto/people';
-import { inOrder } from '../src/auto/run';
 import { readBall, type Hand } from '../src/auto/throws';
 import { smooth } from '../src/core/motion';
 import type { Pt } from '../src/core/types';
@@ -70,7 +69,6 @@ describe('lining pictures up', () => {
     const z = new Float32Array(40 * 20); z[5 * 40 + 10] = 0.9; z[5 * 40 + 11] = 0.5; z[15 * 40 + 30] = 0.4; const l = peaks(z, 40, 20); expect(l.map((q) => q.s)).toEqual([expect.closeTo(0.9, 5), expect.closeTo(0.4, 5)]); expect(l[0].x * 40).toBeCloseTo(10.5 + 0.357, 2); expect(l[0].y * 20).toBeCloseTo(5.5, 5);
   });
   it('picks a size the AI can take, for wide and for upright videos', () => { expect(ballSize(16 / 9)).toEqual([1280, 720]); expect(ballSize(9 / 16)).toEqual([720, 1280]); for (const a of [4 / 3, 2.1, 0.5]) for (const v of ballSize(a)) expect(v % 16).toBe(0); });
-  it('mixes the pictures for the ball with those for the players, and closes a stretch with a player picture', () => { const l = inOrder([{ t: 0, k: 'p' }, { t: 1, k: 'p' }, { t: 2, k: 'p' }], [{ t: 0.5, k: 'b' }, { t: 1.5, k: 'b' }, { t: 2.1, k: 'b' }]); expect(l.map((q) => q.k + q.t).join()).toBe('p0,b0.5,p1,b1.5,p2'); });
 });
 
 describe('players who leave the picture and come back', () => {

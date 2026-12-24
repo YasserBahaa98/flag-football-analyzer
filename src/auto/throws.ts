@@ -1,7 +1,7 @@
 // Turns the flights of the ball into football: who snapped, who threw, who caught, and when.
 import { at, type Sample } from '../core/motion';
 import type { Pt } from '../core/types';
-import { goesOn, kinked, type Flight } from './flight';
+import { goesOn, kinked, pieces, type Flight } from './flight';
 import { solveN } from './view';
 
 /** Someone in the play, with where they were on the ground (yards from the camera). */
@@ -178,8 +178,8 @@ const LOOSE = 10;
 /** A throw that strays further than this from a real one, in yards, may be between other people. */
 const SHAKY = 0.6;
 
-export function readBall(found: Flight[], people: Hand[], o: { snap: number; end: number; height: number; down: Pt; /** Where the ball lies before the snap. */ line?: Pt; /** Who seems to have taken the snap, from how people stand. */ passer?: number }): BallRead {
-  const legs = course(found, people, o), snap = legs[0] && isSnap(legs[0], people, o.snap, o.down) ? legs[0] : undefined, rest = legs.slice(snap ? 1 : 0);
+export function readBall(seen: Flight[], people: Hand[], o: { snap: number; end: number; height: number; down: Pt; /** Where the ball lies before the snap. */ line?: Pt; /** Who seems to have taken the snap, from how people stand. */ passer?: number; /** Also try the parts of a flight that turns more than once, such as a throw that is dropped and rolls away. */ cut?: boolean }): BallRead {
+  const found = o.cut ? seen.flatMap((f) => [f, ...pieces(f)]) : seen, legs = course(found, people, o), snap = legs[0] && isSnap(legs[0], people, o.snap, o.down) ? legs[0] : undefined, rest = legs.slice(snap ? 1 : 0);
   // One pass forward is allowed, and it has to leave from behind the line. Whatever the ball does after that is not the pass.
   const past = (l: Leg) => { const a = o.line && here(people[l.by], l.start); return a ? (a.x - o.line!.x) * o.down.x + (a.y - o.line!.y) * o.down.y : 0; }, main = [...rest].reverse().find((l) => past(l) < 1.5) ?? rest[0];
   const known = !!snap && !!main && snap.to === main.by, sure = known && rest.length === 1 && main!.tip === undefined && !main!.fell && main!.cost < SHAKY && !found.some((f) => !shares(main!.flight, f) && !shares(snap!.flight, f) && f.score > main!.flight.score * 0.7 && f.from > snap!.land && f.to < o.end && (f.to < main!.start || f.from > main!.land + 0.5));

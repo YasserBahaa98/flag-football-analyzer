@@ -38,7 +38,7 @@ export class Card {
   constructor(private rest: number, private o: { locks?: Locks; now?: () => number; wait?: (ms: number) => Promise<unknown> } = {}) { this.o.locks ??= (globalThis.navigator as { locks?: Locks } | undefined)?.locks; }
   /** Nothing more is sent to a card that was taken away, for example when its driver starts again. "Destroyed" is no failure: the app closed that AI itself. */
   watch(device: { lost: Promise<{ reason?: string; message?: string }> }) { void device.lost.then((i) => { if (i.reason === 'destroyed') return; this.lost = new Error(`the graphics card was taken away (${i.reason || 'unknown'})`); this.alarm.forEach((f) => f(this.lost!)); }); }
-  use<T>(job: () => Promise<T>, longest = SILENT): Promise<T> {
+  use<T>(job: () => Promise<T>, longest = SILENT, /** How many equal parts it had, known once it is done. */ parts: () => number = () => 1): Promise<T> {
     const now = this.o.now ?? (() => performance.now()), wait = this.o.wait ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     return new Promise<T>((ok, no) => {
       const turn = async () => {
@@ -46,12 +46,13 @@ export class Card {
         timer = setTimeout(() => stop(new Error('the graphics card did not answer')), longest);
         try { ok(await Promise.race([job(), quit])); } catch (e) { no(e); } finally { clearTimeout(timer); this.alarm.delete(stop); }
         // The answer is already on its way; the next piece of work still has to wait.
-        const ms = now() - t0; this.learn(ms); await wait(Math.min(3000, ms * this.rest * this.ease));
+        const ms = now() - t0; this.learn(ms / Math.max(1, parts())); await wait(Math.min(3000, ms * this.rest * this.ease));
       };
       const alone = () => { this.last = this.last.then(turn); return this.last; };
       if (!this.o.locks) void alone(); else this.o.locks.request('ffa-graphics-card', turn).catch(alone);
     });
   }
+  /** By the time each part took: a bigger piece of work takes longer, but that does not make the card slow. */
   private learn(ms: number) {
     this.times.push(ms); if (this.times.length < 24) return; const m = mid(this.times); this.times = [];
     if (!this.usual) { this.usual = m; return; } this.usual = Math.min(this.usual, m);

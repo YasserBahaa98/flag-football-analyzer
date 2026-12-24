@@ -29,6 +29,14 @@ describe('Who came down with it?', () => {
     const j = info(1); cameDown(j.play, claims(j)[0], j); expect(j.play.result).toBe('complete'); expect(unchecked(j.play)).toBe(false); expect(claims(j)).toEqual([]);
   });
   it('gives an interception back to the receiver', () => { const i = info(1, { result: 'interception' }, { result: 'interception', takerId: 'd' }); cameDown(i.play, { id: 'r', offence: true }, i); expect([i.play.result, i.play.targetId, i.play.takerId]).toEqual(['complete', 'r', undefined]); });
+  it('can give the ball back to a receiver who was put in the defence', () => {
+    const i = info(6, { result: 'interception', targetId: undefined }, { result: 'interception', takerId: 'd', turned: true, targetId: undefined }); i.play.tracks = [{ id: 'd', side: 'them', points: [] }]; const l = claims(i); expect(l.slice(0, 2)).toEqual([{ id: 'd', offence: false }, { id: 'd', offence: true }]);
+    cameDown(i.play, l[1], i); expect([i.play.result, i.play.targetId, i.play.takerId, i.play.tracks[0].side]).toEqual(['complete', 'd', undefined, 'us']); expect(claims(i)).toEqual([]);
+  });
+  it('finds the receiver a person named, also when their side was only guessed this time', () => {
+    const line = (id: string, side: 'us' | 'them'): Track => ({ id, side, points: Array.from({ length: 60 }, (_, i) => ({ t: i / 10, x: 0.4, y: 0.5, by: 'ai' as const })) }), again = (guessed?: string) => { const p = info(1).play; findAgain(p, [line('r', 'us')], [], [line('n', 'them')], { was: 'us', now: 'us' }, guessed); return p.targetId; };
+    expect(again()).toBeUndefined(); expect(again('n')).toBe('n');
+  });
   it('keeps the answer when the play is read again', () => {
     const line = (id: string, x: number, side: 'us' | 'them' = 'us'): Track => ({ id, side, points: Array.from({ length: 60 }, (_, i) => ({ t: i / 10, x: x + i / 1000, y: 0.5, by: 'ai' as const })) }), p = info(1).play; p.takerId = 'd';
     findAgain(p, [line('r', 0.4), line('d', 0.44, 'them')], [], [line('n1', 0.8), line('n2', 0.442, 'them'), line('n3', 0.402)], { was: 'us', now: 'us' }); expect([p.targetId, p.takerId]).toEqual(['n3', 'n2']);

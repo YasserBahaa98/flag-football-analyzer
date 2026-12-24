@@ -29,6 +29,9 @@
 - **Video is read straight through** with WebCodecs (Mediabunny, MPL-2.0) instead of jumping to every picture. Before using it, the app compares three pictures with the normal player. If they differ or the format is not supported, it jumps as before.
 - **Reading, AI and maths run at the same time.** Graphics cards take both halves of a picture together. The 8-bit processor version adjusts itself to each picture, so it must take one at a time; two copies with half the cores each are used instead.
 - **Edited videos have their own rule for snaps.** A shot often starts at the snap, so there is no standing still to compare with. The app follows the background from look to look; where nothing matches and the camera is then steady, a new shot starts. One look can count at most 12 runners, because a fade between shots once looked like 34 and hid the real plays.
+- **The ball is only looked for in plays.** The people of a stretch are read first. They show whether it is a play and when it starts, so the slow search for the ball runs from one second before the snap (2.5 when the snap is not certain) until just after the end. In a whole match most of the video is standing around. Up to three stretches wait for their ball, so memory stays small however long the video is.
+- **The three pictures the ball AI needs are lined up on the graphics card**, in the same sums as on the processor, and checked against them at the start. The commands are recorded as for the people AI, half precision is used where the card has it, and up to three pictures go together. Each way has to find a made-up ball first. A way that is too slow in one go ends the attempts. Whether the card got slower is judged by the time for each picture, not for each piece of work.
+- **Two ways to unpack the video race each other.** Browsers unpack on the graphics card, and then every picture waits for the AI. The app times that against the processor under the real load, for each kind of picture, and keeps the quicker one. The second way only takes part if it shows the same pictures at three moments, in colour, and if it ever fails the first goes on.
 - **Not done, because it could lose plays:** looking less often, smaller pictures, or skipping the AI where little moves.
 
 - **Position maths runs on up to 8 cores**, half of those the computer has. On the first real graphics card it was the slowest part: 148 of 150 seconds of the search on one core. Each look and each stretch goes to whichever helper is free, and results are put back in order, so the answer does not depend on who finished first.
@@ -119,8 +122,16 @@ The steps are ordinary geometry and image measuring, written for this app, so no
 
 **The score settles what the film cannot show.** Whether a ball was caught is often hidden, but the score is not. The app reads the board at three moments of every play and only ever turns its own unchecked catches into drops, never the other way round. It keeps its hands off when the place on the pitch is a guess, when a flag pull was seen, or when the next play's teams are doubtful, because videos are cut together and plays may be missing. The reader is an existing free one; it runs on the processor, so the graphics card has no part in it.
 
+**The score board is a bonus, never a condition.** Most teams film without one. What it settles must also be read from the play itself as far as possible, and every score is given without it first.
+
+**The camera gives an interception away.** Whoever films follows the ball. When a pass seems to be caught and the picture then swings back against the way the offence goes, by 12 degrees within 1.5 seconds, while somebody beside the catch turns around at once and runs back, the ball was intercepted. It is not used when everybody stopped right after the catch, when a receiver whose team is certain runs back themselves, or from behind the end zone, where a swing means nothing. If the app had put the interceptor in the wrong team, the replay's question offers them as the receiver too.
+
+**A dropped ball counts for more right after the catch.** Much less of its fall has to be seen when it leaves the catcher within 0.4 seconds. Later it may be a player who throws the ball away because the play is over.
+
 **The ball is shown only while there is something to go by.** It flies from the centre to the quarterback, and from there as the app read it from the video. Where the app did not look for the ball, it is hidden after 2.5 seconds unless a throw, catch or run is marked.
 
 **A second copy of the video is opened for the work**, so the one on screen stays free to use.
 
 **Not possible from one camera:** if the camera hardly turns, is zoomed in a lot, and no lines can be read, the zoom cannot be separated from the distance. The app then assumes a normal phone lens. On heavily zoomed television pictures this makes distances too short, by about a fifth on one clip and nearly half on another.
+
+**Nobody runs away from the pitch in the replay.** Whoever is more than a yard past a line slows down and stops at most three yards behind it. This only changes the drawing: speeds, distances and separation still come from where the player was seen. In the video next to it the player may run on.

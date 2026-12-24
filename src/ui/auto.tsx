@@ -77,7 +77,7 @@ export async function startAuto(game: Game, source: VideoSource, play?: Play, ag
       if (play) { editPlay(play.id, (p) => {
         const free = sameBall(p) && !p.auto?.agreed, agreed = p.auto?.agreed || (!!p.auto?.saw && !sameBall(p)), board = p.auto?.board, before = p.tracks, was = p.offense, snap = p.auto?.saw?.snap !== undefined && p.moments.snap === p.auto.saw.snap, mine = p.tracks.filter((k) => k.playerId || k.points.some((q) => q.by === 'hand')); p.tracks = [...mine, ...made.tracks]; p.view = made.view; p.auto = { ...made.auto!, ...(agreed && { agreed }), ...(board && { board }) }; p.offense = made.offense; p.dir = made.dir; p.losX = made.losX; p.passerId = p.passerId && mine.some((k) => k.playerId === p.passerId) ? p.passerId : made.passerId; if (snap) p.moments.snap = made.moments.snap; else p.moments.snap ??= made.moments.snap;
         // What the app read about the throw is replaced; what a person said about it stays.
-        if (free) { p.result = made.result; p.targetId = made.targetId; p.moments.throw = made.moments.throw; p.moments.catch = made.moments.catch; } else findAgain(p, before, mine, made.tracks, { was, now: p.offense });
+        if (free) { p.result = made.result; p.targetId = made.targetId; p.moments.throw = made.moments.throw; p.moments.catch = made.moments.catch; } else findAgain(p, before, mine, made.tracks, { was, now: p.offense }, made.auto?.saw?.turned ? made.takerId ?? made.auto.saw.takerId : undefined);
       }); edit((p) => { placeGame(p, game.id); }, false); }
       // Plays you cut yourself are left alone.
       else edit((p) => { const n = takeIn(p.plays, made, old); if (n) { p.plays = n; found.n++; placeGame(p, game.id); } }, again);

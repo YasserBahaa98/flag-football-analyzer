@@ -89,5 +89,15 @@ export function standIn(path: Sample[], from: number, to: number, field: Field, 
   const before = side(path[0], -1, from).reverse(), after = side(path[path.length - 1], 1, to); if (!look) return [...before, ...path, ...after];
   return [...moved([...before, path[0]], look, field, { start: false, end: true }).slice(0, -1), ...path.slice(0, -1), ...moved([path[path.length - 1], ...after], look, field, { start: true, end: false })];
 }
+/** Up to this far past the line nothing changes; nobody is drawn further out than this. In yards. */
+const STEP_OUT = 1, FURTHEST = 3;
+/**
+ * Whoever runs off the pitch slows down and stops just past the line in the replay, instead of running on into the crowd. How far they
+ * really ran after the play is of no use to anybody, and the further out, the more often it was a bystander. Only for drawing, never for numbers.
+ */
+export function onPitch(path: Sample[], field: Field): Sample[] {
+  const one = (v: number, size: number) => { const d = Math.max(-v, v - size); if (d <= STEP_OUT) return { v, k: 1 }; const room = FURTHEST - STEP_OUT, k = Math.exp((STEP_OUT - d) / room), out = FURTHEST - room * k; return { v: v < 0 ? -out : size + out, k }; };
+  let any = false; const l = path.map((q) => { const x = one(q.x, field.length), y = one(q.y, field.width); if (x.k === 1 && y.k === 1) return q; any = true; const vx = q.vx * x.k, vy = q.vy * y.k; return { ...q, x: x.v, y: y.v, vx, vy, speed: Math.hypot(vx, vy) }; }); return any ? l : path;
+}
 /** Where the replay shows this player from the start to the end of the play, seen or not. The numbers of the play come from `path` alone. */
 export const everywhere = (i: { play: { start: number; end: number }; look?: Look }, q: { path: Sample[]; shown?: Sample[] }, field: Field) => standIn(q.shown ?? q.path, i.play.start, i.play.end, field, i.look);

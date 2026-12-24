@@ -17,6 +17,9 @@ describe('care for the graphics card', () => {
     const b = bench(), c = new Card(0.25, b), many = async (ms: number, n: number) => { for (let i = 0; i < n; i++) await c.use(b.job(ms)); await settle(); };
     await many(20, 24); expect(c.ease).toBe(1); await many(60, 48); expect(c.ease).toBe(4); expect(b.rests[b.rests.length - 1]).toBeGreaterThanOrEqual(30); await many(20, 72); expect(c.ease).toBe(1);
   });
+  it('does not take a bigger piece of work for a slower card', async () => {
+    const b = bench(), c = new Card(0.25, b); for (let i = 0; i < 30; i++) await c.use(b.job(68)); for (let i = 0; i < 90; i++) await c.use(b.job(188), 60000, () => 3); await settle(); expect([c.ease, c.eased]).toEqual([1, 0]);
+  });
   it('gives up on a card that does not answer, or was taken away, and sends it nothing more', async () => {
     const b = bench(), c = new Card(0, b); await expect(c.use(() => new Promise(() => undefined), 10)).rejects.toThrow('did not answer');
     let gone!: (i: { reason: string }) => void, sent = 0; c.watch({ lost: new Promise((r) => { gone = r; }) }); const stuck = c.use(() => new Promise(() => undefined)); gone({ reason: 'driver' }); await expect(stuck).rejects.toThrow('taken away'); await expect(c.use(async () => { sent++; })).rejects.toThrow('taken away'); expect(sent).toBe(0);

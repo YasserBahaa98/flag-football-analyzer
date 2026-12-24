@@ -8,7 +8,7 @@ import { cycleLength, gait, stepAt, type Step } from '../core/gait';
 import { at, between, type Sample } from '../core/motion';
 import { apart, duels, runnerAt, type Duel, type Shift } from '../core/duel';
 import type { Field, Project, Pt } from '../core/types';
-import { everywhere, isUnseen, parts } from '../core/unseen';
+import { everywhere, isUnseen, onPitch, parts } from '../core/unseen';
 import { glide, type Stand } from './glide';
 import { Figure, football, KITS, type Pose } from './figure';
 import { rail, type Rail } from './rail';
@@ -168,7 +168,7 @@ export class Scene3D {
   private routesOnGrass() {
     const { play } = this.real, snap = play.moments.snap ?? play.start, end = play.moments.pull ?? play.end;
     for (const a of this.actors) {
-      a.route.children.forEach((o) => (o as T.Mesh).geometry.dispose()); a.route.clear(); const q = this.real.players.find((p) => p.id === a.p.id)!, pts = this.dots(between(q.path, snap, end), 0.035, 0.22);
+      a.route.children.forEach((o) => (o as T.Mesh).geometry.dispose()); a.route.clear(); const q = this.real.players.find((p) => p.id === a.p.id)!, pts = this.dots(between(onPitch(q.path, this.field), snap, end), 0.035, 0.22);
       if (pts.length < 5) continue; const wide = q.side === play.offense ? 0.2 : 0.11;
       // Where nobody saw them the line is only a row of dashes.
       const add = (l: typeof pts, w: number, tip = false) => { if (l.length > 1) a.route.add(ribbon(l, w, a.mat, tip)); };

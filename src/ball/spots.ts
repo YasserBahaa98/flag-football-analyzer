@@ -1,5 +1,6 @@
 // The sums around the ball AI: laying three pictures on top of each other, and reading the places it names.
 import type { Spot } from '../auto/flight';
+import type { Trio } from './finder';
 import { back, STILL, type Bend } from './plane';
 
 /** Copies `src` into `out` so that what `m` says lies at (x, y) of the source ends up there. Whole colour points, mixed from the four around each place. */
@@ -20,9 +21,11 @@ export function lay(src: Int32Array, w: number, h: number, m: Bend, out: Int32Ar
   }
 }
 export type Picture = { t: number; px: Int32Array };
+/** From the middle picture to the one before and to the one after. */
+export const bends = (q: Trio): [Bend, Bend] => [(q.before && q.on.before && back(q.on.before)) || STILL, (q.after && q.on.after) || STILL];
 /** The picture before and the one after, laid on the one in the middle, one after the other. `on` takes each picture to the one after it. */
-export function pile(before: Picture | null, now: Picture, after: Picture | null, on: { before: Bend | null; after: Bend | null }, w: number, h: number): Int32Array {
-  const n = w * h, out = new Int32Array(3 * n); lay((before ?? now).px, w, h, (before && on.before && back(on.before)) || STILL, out, 0); out.set(now.px, n); lay((after ?? now).px, w, h, (after && on.after) || STILL, out, 2 * n); return out;
+export function pile(q: Trio, w: number, h: number): Int32Array {
+  const n = w * h, out = new Int32Array(3 * n), [a, b] = bends(q); lay((q.before ?? q.now).px, w, h, a, out, 0); out.set(q.now.px, n); lay((q.after ?? q.now).px, w, h, b, out, 2 * n); return out;
 }
 /** The most likely places in the map the AI draws, which is half as wide and high as the picture. */
 export function peaks(z: Float32Array, w: number, h: number, least = 0.04, most = 20): Spot[] {

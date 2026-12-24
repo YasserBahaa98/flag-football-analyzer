@@ -68,7 +68,7 @@ export type View = {
   known?: { x?: 'paint' | 'camera' | 'plays'; y?: 'paint' | 'camera' | 'plays'; grid?: boolean };
 };
 /** What the app read from the ball in the video. The play starts out with the same values; where it says something else now, a person changed it. */
-export type Saw = { snap?: number; throw?: number; catch?: number; targetId?: string; result?: Result; /** The defender who caught an intercepted pass. */ takerId?: string; /** When the flag came off, and who pulled it. */ pull?: number; pullerId?: string; /** Everybody stopped right after the catch, so perhaps the ball was dropped. */ dead?: boolean; /** The score board showed that it was no catch. */ board?: boolean };
+export type Saw = { snap?: number; throw?: number; catch?: number; targetId?: string; result?: Result; /** The defender who caught an intercepted pass. */ takerId?: string; /** When the flag came off, and who pulled it. */ pull?: number; pullerId?: string; /** Whoever intercepted was first taken for one of the offence. */ turned?: boolean; /** Everybody stopped right after the catch, so perhaps the ball was dropped. */ dead?: boolean; /** The score board showed that it was no catch. */ board?: boolean };
 /** What the score board in the video said when the play began. The clock is in seconds. */
 export type Board = { score?: [number, number]; clock?: number; half?: number; down?: number };
 /** What the app worked out by itself and is not certain about. */

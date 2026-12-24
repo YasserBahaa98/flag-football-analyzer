@@ -38,7 +38,7 @@ export function toPlay(m: Made, game: Game): Play {
   // Shirts seen before in this game say which side is which; otherwise the first team seen is taken as ours until told.
   const c = m.colors, s = game.shirts; let ours = true;
   if (c && s?.us && s.them) ours = colorGap(c.offence, s.us) + colorGap(c.defence, s.them) <= colorGap(c.offence, s.them) + colorGap(c.defence, s.us);
-  const offense: Side = ours ? 'us' : 'them', other: Side = ours ? 'them' : 'us', tracks = m.tracks.map((k) => ({ id: uid(), side: k.offence ? offense : other, color: k.color, points: k.points, passer: k.passer, target: k.target, puller: k.puller, taker: k.taker })), saw: Saw | undefined = m.ball && { snap: m.snap, throw: m.ball.throw, catch: m.ball.catch, targetId: tracks.find((k) => k.target)?.id, result: m.ball.result, ...(m.ball.result === 'interception' && { takerId: tracks.find((k) => k.taker)?.id }), ...(m.ball.dead && { dead: true }), ...(m.ball.pull && { pull: m.ball.pull.t, pullerId: tracks.find((k) => k.puller)?.id }) };
+  const offense: Side = ours ? 'us' : 'them', other: Side = ours ? 'them' : 'us', tracks = m.tracks.map((k) => ({ id: uid(), side: k.offence ? offense : other, color: k.color, points: k.points, passer: k.passer, target: k.target, puller: k.puller, taker: k.taker })), saw: Saw | undefined = m.ball && { snap: m.snap, throw: m.ball.throw, catch: m.ball.catch, targetId: tracks.find((k) => k.target)?.id, result: m.ball.result, ...(m.ball.result === 'interception' && { takerId: tracks.find((k) => k.taker)?.id }), ...(m.ball.dead && { dead: true }), ...(m.ball.turned && { turned: true }), ...(m.ball.pull && { pull: m.ball.pull.t, pullerId: tracks.find((k) => k.puller)?.id }) };
   return {
     id: uid(), gameId: game.id, start: m.start, end: m.end, offense, dir: m.dir, moments: { snap: m.snap, ...(saw?.throw !== undefined && { throw: saw.throw }), ...(saw?.catch !== undefined && { catch: saw.catch }) }, ...(saw?.targetId && { targetId: saw.targetId }), ...(saw?.result && { result: saw.result }), losX: m.view.at.x, view: m.view, auto: { doubts: m.doubts, ball: 1, ...(saw && { saw }) },
     passerId: tracks.find((k) => k.passer)?.id, tracks: tracks.map(({ passer, target, puller, taker, ...k }) => k), drawings: [], comments: [],
@@ -47,8 +47,6 @@ export function toPlay(m: Made, game: Game): Play {
 
 /** Without a graphics card the search for the ball may take this long, in milliseconds. */
 const LONGEST = 25 * 60000;
-/** Two lists as one, by time. The last one of `a` always comes last, because it closes the stretch. */
-export function inOrder<T extends { t: number }>(a: T[], b: T[]): T[] { const last = a[a.length - 1]; return [...a.slice(0, -1), ...b.filter((q) => q.t < last.t)].sort((p, q) => p.t - q.t).concat(last); }
 /** Moments that differ by a rounding error are the same picture. */
 export const moment = (t: number) => Math.round(t * 1000);
 /** The video's own pictures, at most about thirty a second. */
@@ -99,7 +97,7 @@ export class AutoRun {
       const size = (h: number): [number, number] => [Math.round((h * s.aspect) / 2) * 2, h], shape: Shape = { small: size(270), big: size(540), ai: 512, crops: this.crops, ball: ballSize(s.aspect) };
       this.reader = await openReader(s, shape, signal); log.reader = this.reader.how;
       const windows = only ? [only] : pad(findPlays(await this.search(shape)), s.duration); log.windows = windows;
-      const out = await this.build(windows, shape, !!only); log.total = performance.now() - log.began; return out;
+      const out = await this.build(windows, shape, !!only); log.total = performance.now() - log.began; if (this.reader?.tried) log.reader += `; ${this.reader.tried}`; return out;
     } finally { free(); log.card = { care: care(), failures: failures() }; this.shut(new DOMException('Stopped', 'AbortError')); if (import.meta.env.VITE_TRACE) console.log('trace', JSON.stringify(log)); }
   }
 
@@ -129,44 +127,54 @@ export class AutoRun {
   private async openBall(windows: Window[], shape: Shape, gpu: boolean): Promise<(p: Window) => number[]> {
     const beat = this.reader?.beat, none = () => []; if (!beat || !(beat.rate > 10)) { this.log.ball = { engine: 'none', workers: 0, ms: 0, pictures: 0, maths: 0, note: 'the video is read by jumping' }; return none; }
     const ball = this.ball = await BallEye.open(shape.ball, gpu && mayUseCard(), Math.max(1, Math.min(3, navigator.hardwareConcurrency >> 2)), (b) => { this.ball = b; }); this.log.ball = ball.log; if (this.stop.signal.aborted) throw new DOMException('Stopped', 'AbortError');
-    const step = stride(beat.rate), many = windows.reduce((a, p) => a + (p.end - p.start) / step, 0);
+    const step = stride(beat.rate), many = windows.reduce((a, p) => a + Math.max(0, p.end - p.start - 2) / step, 0);
     if (!ball.works) return none; if (ball.log.engine === 'cpu' && ball.log.ms * many > LONGEST) { ball.log.note += '; stopped: it would take too long without a graphics card'; ball.log.engine = 'none'; ball.close(); return none; }
     // A little after each picture is due, so rounding never fetches the one before.
     return (p) => { const l: number[] = []; for (let i = Math.max(0, Math.ceil((p.start - beat.first) / step)); beat.first + i * step < p.end; i++) l.push(beat.first + i * step + 0.2 / beat.rate); return l; };
   }
 
-  /** Follows everyone through each stretch. The next stretch is already on its way while the last one is being worked out. */
+  /**
+   * Follows everyone through each stretch, and then looks for the ball in those that are plays, from just before the snap. In a whole match that is
+   * about a third of the pictures. The ball of one stretch is looked for while the people of the next ones are being worked out.
+   */
   private async build(windows: Window[], shape: Shape, trust: boolean): Promise<{ made: number; skipped: Skipped[] }> {
-    const { source: s, onStep } = this.o, w = this.log.build, gpu = getEngine()?.engine === 'gpu', hz = gpu ? 12 : 8, began = performance.now(), busy: Promise<void>[] = [], skipped: Skipped[] = [];
-    const looks = await this.openBall(windows, shape, gpu), beat = this.reader?.beat, plan = windows.flatMap((p, k) => inOrder([...new Set(Array.from({ length: Math.ceil((p.end - p.start) * hz) }, (_, i) => onPicture(p.start + i / hz, beat)))].map((t, i) => ({ k, i, t })), looks(p).map((t) => ({ k, i: -1, t }))));
-    const first = new Map<number, number>(); plan.forEach((q, n) => { if (q.i >= 0 && !first.has(moment(q.t))) first.set(moment(q.t), n); });
-    // `sent` keeps the pictures of a stretch in order; `told` keeps the finished plays in order, though they are worked out side by side.
-    let sent: Promise<unknown> = Promise.resolve(), told: Promise<unknown> = Promise.resolve(), hand: Promise<Helper> | null = null, n = 0, done = 0, made = 0, at = -1, prior: Made | null = null; this.log.hz = hz; const room = this.ball?.works ? this.busy * 2 : this.busy;
-    for await (const f of this.pictures(plan.map(({ t, i }, n) => i < 0 ? { t, small: true, ball: true } : ({ t, small: true, big: i % 3 === 0, ai: !this.known.has(moment(t)) && first.get(moment(t)) === n })), shape)) {
-      const q = plan[n++], end = plan[n]?.k !== q.k, step = () => { done++; onStep({ stage: 'play', done, total: plan.length, play: q.k + 1, plays: windows.length, left: ((performance.now() - began) / done) * (plan.length - done) / 1000 }); }; this.took(f, w);
-      if (q.i < 0) {
-        // The same picture twice, in a video with uneven pictures, would look like a ball that stops in the air.
-        const t = f.at ?? q.t; if (f.ball && t !== at) busy.push((this.ball?.add(at = t, f.ball, f.small!) ?? Promise.resolve()).then(step)); else step(); if (busy.length >= room) await busy.shift(); continue;
+    const { source: s, onStep } = this.o, w = this.log.build, gpu = getEngine()?.engine === 'gpu', hz = gpu ? 12 : 8, began = performance.now(), skipped: Skipped[] = [], ask = { size: this.o.size, field: this.o.field, trust };
+    const looks = await this.openBall(windows, shape, gpu), beat = this.reader?.beat, plan = windows.map((p) => [...new Set(Array.from({ length: Math.ceil((p.end - p.start) * hz) }, (_, i) => onPicture(p.start + i / hz, beat)))]); this.log.hz = hz;
+    // The share of pictures with the ball is a guess until it is known when the snap is.
+    const guess = windows.map((p) => looks({ start: Math.min(p.end, p.start + 2), end: p.end }).length); let done = 0, far = 0, share = 0, made = 0, at = -1, prior: Made | null = null, total = [...plan.map((l) => l.length), ...guess].reduce((a, b) => a + b, 0);
+    const step = (k: number, n = 1) => { done += n; far = Math.max(far, k); share = Math.max(share, Math.min(1, done / total)); onStep({ stage: 'play', done: share * total, total, play: far + 1, plays: windows.length, left: done ? ((performance.now() - began) / done) * (total - done) / 1000 : undefined }); };
+    // `sent` keeps the pictures in order; `told` keeps the finished plays in order, though they are worked out side by side.
+    let sent: Promise<unknown> = Promise.resolve(), told: Promise<unknown> = Promise.resolve(); const busy: Promise<unknown>[] = [], room = async (most: number) => { if (busy.length >= most) await busy.shift(); }, keep = <T,>(p: Promise<T>) => { p.catch(() => undefined); return p; };
+    type Next = { k: number; h: Promise<Helper>; when: Promise<{ from: number; to: number } | null>; known: boolean }; const next: Next[] = [];
+
+    const people = async (k: number) => {
+      const l = plan[k], before = sent, h = keep(before.then(() => { const h = this.helper(); keep(h.ask({ type: 'begin', id: k, aspect: s.aspect })); return h; })); let n = 0; if (!l.length) return;
+      for (const t of this.known.keys()) if (t < moment(l[0])) this.known.delete(t); // never needed again
+      for await (const f of this.pictures(l.map((t, i) => ({ t, small: true, big: i % 3 === 0, ai: !this.known.has(moment(t)) })), shape)) {
+        const t = l[n++]; this.took(f, w); const seen = this.people(f, w), prev = sent;
+        const post = keep((async () => { const who = await seen; await prev; const to = await h; return { frame: keep(to.ask({ type: 'frame', id: k, t: f.at ?? t, small: f.small!, big: f.big, people: who }, f.big ? [f.small!.d.buffer, f.big.d.buffer] : [f.small!.d.buffer])) }; })()); sent = post;
+        busy.push(keep((async () => { const r = await (await post).frame; if ('ms' in r) w.maths += r.ms; step(k); })())); await room(this.busy);
       }
-      if (q.i === 0) for (const t of this.known.keys()) if (t < moment(q.t)) this.known.delete(t); // never needed again
-      const seen = this.people(f, w), before = sent, said = told, id = q.k;
-      if (q.i === 0) { hand = before.then(async () => { const h = this.helper(); void h.ask({ type: 'begin', id, aspect: s.aspect }).catch(() => undefined); return h; }); hand.catch(() => undefined); }
-      const mine = hand!, spots = end ? this.ball?.end() : null; spots?.catch(() => undefined); const post = (async () => {
-        const who = await seen; await before; const h = await mine;
-        return { frame: h.ask({ type: 'frame', id, t: f.at ?? q.t, small: f.small!, big: f.big, people: who }, f.big ? [f.small!.d.buffer, f.big.d.buffer] : [f.small!.d.buffer]), finish: end ? Promise.resolve(spots).then((ball) => h.ask({ type: 'finish', id, size: this.o.size, field: this.o.field, trust, ball: ball ?? undefined })) : null };
-      })();
-      post.then((p) => { p.frame.catch(() => undefined); p.finish?.catch(() => undefined); }, () => undefined); sent = post;
-      const job = (async () => {
-        const p = await post, r = await p.frame; if ('ms' in r) w.maths += r.ms; step();
-      })();
-      if (end) told = (async () => {
-        await job; const e = await (await post).finish!, p = windows[q.k]; await said; if (e.type !== 'made') return; w.maths += e.ms;
+      const last = sent, when = keep((async () => { await last; const r = await (await h).ask({ type: 'when', id: k, ...ask }); if (r.type !== 'when') return null; w.maths += r.ms; return 'from' in r.at ? r.at : null; })()), q: Next = { k, h, when, known: false }; keep(when.then(() => { q.known = true; })); next.push(q);
+    };
+    const ball = async ({ k, h, when }: Next) => {
+      const p = await when, l = p && this.ball?.works ? looks({ start: p.from, end: p.to }) : []; let n = 0; total += l.length - guess[k];
+      if (l.length) for await (const f of this.pictures(l.map((t) => ({ t, small: true, ball: true })), shape)) {
+        // The same picture twice, in a video with uneven pictures, would look like a ball that stops in the air.
+        this.took(f, w); const t = f.at ?? l[n]; n++; if (f.ball && t !== at) busy.push(keep((this.ball?.add(at = t, f.ball, f.small!) ?? Promise.resolve()).then(() => step(k)))); else step(k); await room(this.busy * 2);
+      }
+      const spots = l.length ? keep(this.ball?.end() ?? Promise.resolve(null)) : Promise.resolve(null), said = told, end = keep((async () => (await h).ask({ type: 'finish', id: k, ...ask, ball: (await spots) ?? undefined }))());
+      told = keep((async () => {
+        const e = await end, p = windows[k]; await said; if (e.type !== 'made') return; w.maths += e.ms;
         if ('made' in e.out && prior && samePlay(prior, e.out.made)) this.log.results.push({ ...p, snap: e.out.made.snap, why: 'same play' });
         else if ('made' in e.out) { const m = prior = e.out.made; made++; this.log.results.push({ ...p, snap: m.snap, players: m.tracks.length, doubts: m.doubts }); await this.o.onPlay(m); } else { skipped.push({ ...p, why: e.out.why }); this.log.results.push({ ...p, why: e.out.why }); }
-      })();
-      told.catch(() => undefined); job.catch(() => undefined); busy.push(job); if (busy.length >= room) await busy.shift();
-    }
+      })());
+    };
+    for (let k = 0; k < windows.length; k++) { await people(k); while (next.length && (next[0].known || next.length > AHEAD)) await ball(next.shift()!); }
+    while (next.length) await ball(next.shift()!);
     await Promise.all(busy); await told; w.time = performance.now() - began; return { made, skipped };
   }
 }
+/** So many stretches may wait for their ball. */
+const AHEAD = 3;
 export type { Color };

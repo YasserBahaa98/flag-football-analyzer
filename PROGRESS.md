@@ -22,7 +22,11 @@ Rebuilt 3D replay with eight cameras, free roam, space view and clip saving. "Wh
 
 **Second game:** tipped and bounced balls, the defender who really intercepted, plays that go on while the camera races after the ball, and plays at the very start of a shot. Fully right: 38 of 46 plays in the first game (32 before), 20 of 32 in the second (14 before), 7 of 15 on the part kept aside (5 before). See README.md.
 
-Checked: 194 unit tests, 71 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
+**Long matches and interceptions:** the ball is only looked for in plays, its pictures are lined up on the graphics card, and two ways to unpack the video race each other. The camera swinging back gives an interception away, also without a score board. Throws from far away are no longer taken for something slow, and a ball that is dropped and rolls away is cut into its parts. Without the score board: 38 of 46 and 23 of 32 fully right (tuned on). On a camera that zooms in hard on the passer: 0 of 14. The speed on a graphics card and on a whole match is not measured yet.
+
+**Players who ran off the pitch:** in the replay whoever crosses a line stops at most three yards behind it. Before, somebody was further out in 30 of 78 plays, mostly after the play was over. A play without readable lines is no longer put beside the pitch.
+
+Checked: 242 unit tests, 73 browser checks, the automatic run in the built app on real clips, an independent review with a score on plays kept aside, and the built app on a plain web host in a subfolder.
 
 ## Not tested
 The search for the ball on a real graphics card (it failed on the first one tried, and was put right with an imitated card that shows the same fault; its speed is still unknown), smoothness of the 3D replay on a real graphics card, Safari, Firefox, Windows, Mac, the recorded way of running on a real graphics card, HEVC video, full-length game files, yards on a real measured field, real coaches using it.
@@ -33,6 +37,7 @@ The search for the ball on a real graphics card (it failed on the first one trie
 3. Use the score board for more than drops: which team is which, touchdowns the app missed, interceptions. Tell who came down with the ball when two players jump for it (the replay asks for now), tell dropped passes from caught ones, and get the flag pull right more often. These are the most common mistakes now (README.md has the counts).
 4. Follow players better when they come back into the picture: the pieces are found for 96 % of the moments, but only 87 % end up with the right player. Then, a mask per player where two of them cross.
 5. Check yards against 5 or more cones at measured spots.
+5. For cameras that zoom in hard: one shared camera spot for the whole match, and the throw and the catch also when the receiver was not followed. Tell a fast swing or zoom from a cut; in uncut film some plays start late or are split in two.
 5. Watch a coach use it without help, and fix where they get stuck.
 6. Build a play by hand, by dragging players on an empty field. The owner asked to be reminded of this later.
 7. The end of a play after an interception: when everybody slows down for more than two seconds before the run back, the replay stops too early (seen once).

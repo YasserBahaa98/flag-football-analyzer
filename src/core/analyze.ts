@@ -3,7 +3,7 @@ import { fieldMap } from './homography';
 import { at, between, burst, distance, smooth, topSpeed, YPS_TO_MPH, type Sample } from './motion';
 import { nameRoute, type Route } from './routes';
 import type { Play, Project, Pt, Side } from './types';
-import { around, unseenSpans, type Look, type Span } from './unseen';
+import { around, onPitch, unseenSpans, type Look, type Span } from './unseen';
 import { viewMap } from './view';
 
 /** Position from the offence's point of view: depth past the line of scrimmage, and yards right of the middle. */
@@ -91,7 +91,7 @@ function build(proj: Project, play: Play): PlayInfo {
   const isRun = play.result === 'run';
   info.players = named.map(({ track, path, line }) => {
     const live = between(path, snap, end + 0.3), id = track.playerId ?? track.id;
-    const unseen = unseenSpans(track.points, line, !!play.auto), p: PlayerInPlay = { id, side: track.side!, path, distance: distance(live), top: topSpeed(live) * YPS_TO_MPH, burst: burst(live), unseen }, drawn = look && around(path, unseen, look, proj.field); if (drawn && drawn !== path) p.shown = drawn;
+    const unseen = unseenSpans(track.points, line, !!play.auto), p: PlayerInPlay = { id, side: track.side!, path, distance: distance(live), top: topSpeed(live) * YPS_TO_MPH, burst: burst(live), unseen }, drawn = onPitch(look ? around(path, unseen, look, proj.field) : path, proj.field); if (drawn !== path) p.shown = drawn;
     if (track.side === play.offense && !isRun && id !== play.passerId && los !== null) {
       const stop = m.catch ?? (m.throw !== undefined ? Math.min(m.throw + 0.8, play.end) : play.end);
       const r = between(path, snap, stop);

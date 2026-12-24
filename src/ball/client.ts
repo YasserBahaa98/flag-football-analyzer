@@ -4,6 +4,7 @@ import type { Gray } from '../core/camera';
 import type { Seen } from './finder';
 import type { BallAsk, BallReply } from './worker';
 import netUrl from './ball.onnx?url';
+import halfUrl from './ball16.onnx?url';
 
 export type BallLog = { engine: 'gpu' | 'cpu' | 'none'; workers: number; ms: number; pictures: number; /** Milliseconds spent lining pictures up. */ maths: number; note: string };
 /** The size the AI looks at: 1280 points along the longer side, in steps of sixteen. */
@@ -35,7 +36,7 @@ export class BallEye {
   private fail = (e: Error) => { if (this.dead) return; if (this.log.engine === 'gpu') strike(); this.log.note += `${this.log.note && '; '}stopped: ${e.message}`; this.close(); };
   /** `most` is how many workers may help. Null when the ball cannot be looked for on this computer. */
   static async open(size: [number, number], card: boolean, most: number, /** Gets it before it is ready, so it can be closed while it loads. */ early?: (b: BallEye) => void): Promise<BallEye> {
-    const b = new BallEye(); early?.(b); const slow = setTimeout(() => b.fail(new Error('it took too long to start')), PATIENCE),  took = (ms: number) => { b.log.maths += ms; b.log.pictures++; }, ask = (gpu: boolean) => ({ type: 'load' as const, url: new URL(netUrl, location.href).href, size, card: gpu && mayUseCard(), rest: REST[care()] }), gone = new Promise<null>((ok) => { b.wake.push(() => ok(null)); });
+    const b = new BallEye(); early?.(b); const slow = setTimeout(() => b.fail(new Error('it took too long to start')), PATIENCE),  took = (ms: number) => { b.log.maths += ms; b.log.pictures++; }, ask = (gpu: boolean) => ({ type: 'load' as const, url: new URL(netUrl, location.href).href, half: new URL(halfUrl, location.href).href, size, card: gpu && mayUseCard(), rest: REST[care()] }), gone = new Promise<null>((ok) => { b.wake.push(() => ok(null)); });
     const first = new Eye(b.fail, took); b.eyes.push(first); const r = await Promise.race([first.load(ask(card)), gone]); clearTimeout(slow); if (!r || b.dead) return b;
     b.log.engine = r.engine; b.log.ms = r.ms; b.log.note = r.note;
     // Without a graphics card the first one already uses the cores there are.

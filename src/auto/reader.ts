@@ -4,7 +4,7 @@ import type { VideoSource } from '../ui/source';
 import type { Frame, ReadAsk, ReadReply, Shape, Want } from './reader.worker';
 
 export type { Frame, Shape, Want };
-export interface Reader { how: string; /** When the pictures of the video come: the first one, and how many a second. Only known when reading straight through. */ beat?: { first: number; rate: number }; read(wants: Want[]): AsyncGenerator<Frame, void, unknown>; close(): void }
+export interface Reader { how: string; /** What it found out about the ways to unpack this video. */ tried?: string; /** When the pictures of the video come: the first one, and how many a second. Only known when reading straight through. */ beat?: { first: number; rate: number }; read(wants: Want[]): AsyncGenerator<Frame, void, unknown>; close(): void }
 const stopped = () => new DOMException('Stopped', 'AbortError');
 
 export function jumpReader(s: VideoSource, shape: Shape, signal: AbortSignal, how = 'jumping'): Reader {
@@ -25,7 +25,7 @@ export function jumpReader(s: VideoSource, shape: Shape, signal: AbortSignal, ho
 }
 
 class Stream implements Reader {
-  how = 'straight through'; beat?: Reader['beat']; private w = new Worker(new URL('./reader.worker.ts', import.meta.url), { type: 'module' }); private run = 0;
+  how = 'straight through'; tried = ''; beat?: Reader['beat']; private w = new Worker(new URL('./reader.worker.ts', import.meta.url), { type: 'module' }); private run = 0;
   constructor(private signal: AbortSignal) {}
   close() { this.w.terminate(); }
   open(file: File, shape: Shape) {
@@ -38,7 +38,7 @@ class Stream implements Reader {
   async *read(wants: Want[]) {
     const run = ++this.run, have: Frame[] = []; let end = false, bad: Error | null = null, wake: () => void = () => undefined; const quit = () => { bad = stopped(); wake(); }; if (this.signal.aborted) throw stopped(); this.signal.addEventListener('abort', quit, { once: true });
     this.w.onerror = (e) => { bad = new Error(e.message || 'The video could not be read'); wake(); };
-    this.w.onmessage = ({ data }: MessageEvent<ReadReply>) => { if (!('run' in data) || data.run !== run) return; if (data.type === 'frame') have.push(data.frame); else if (data.type === 'end') end = true; else bad = new Error((data as { message: string }).message); wake(); };
+    this.w.onmessage = ({ data }: MessageEvent<ReadReply>) => { if (!('run' in data) || data.run !== run) return; if (data.type === 'frame') have.push(data.frame); else if (data.type === 'end') { end = true; this.tried = data.how ?? ''; } else bad = new Error((data as { message: string }).message); wake(); };
     this.w.postMessage({ type: 'read', run, wants, ahead: 6 } satisfies ReadAsk);
     try {
       for (;;) {

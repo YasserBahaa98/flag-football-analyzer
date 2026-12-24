@@ -19,11 +19,11 @@ function nowIs(p: Play, from: string, id: string) {
   if (p.missedPullIds?.includes(from)) p.missedPullIds = [...new Set(p.missedPullIds.map((v) => swap(v)!))];
 }
 /** The play was read again and everybody in it is new. Whoever a person said had the ball is found back by where they were in the picture. */
-export function findAgain(p: Play, before: Track[], keep: Track[], made: Track[], /** Whose ball it was before and is now. */ sides: { was: Play['offense']; now: Play['offense'] }) {
+export function findAgain(p: Play, before: Track[], keep: Track[], made: Track[], /** Whose ball it was before and is now. */ sides: { was: Play['offense']; now: Play['offense'] }, /** Somebody whose side was only guessed this time. */ guessed?: string) {
   const t0 = p.moments.catch ?? p.moments.throw ?? p.moments.snap ?? p.start, spot = (k: Track, t: number) => k.points.reduce<Track['points'][number] | undefined>((b, q) => (Math.abs(q.t - t) < Math.abs((b?.t ?? -9) - t) ? q : b), undefined);
   for (const key of ['targetId', 'takerId', 'pullerId'] as const) {
     const id = p[key], old = id && !keep.some((k) => (k.playerId ?? k.id) === id) ? before.find((k) => (k.playerId ?? k.id) === id) : undefined; if (!old) continue; const at = key === 'pullerId' ? p.moments.pull ?? t0 : t0; let best: string | undefined, near = 0.05;
-    for (const k of made) { if (key === 'takerId' && k.id === p.targetId) continue; if (old.side && k.side && (old.side === sides.was) !== (k.side === sides.now)) continue; const l = [-0.6, -0.3, 0, 0.3, 0.6].flatMap((u) => { const a = spot(old, at + u), b = spot(k, at + u); return a && b && Math.abs(a.t - at - u) < 0.2 && Math.abs(b.t - at - u) < 0.2 ? [Math.hypot(a.x - b.x, a.y - b.y)] : []; }), d = l.length ? l.reduce((a, b) => a + b, 0) / l.length : Infinity; if (d < near) { near = d; best = k.id; } }
+    for (const k of made) { if (key === 'takerId' && k.id === p.targetId) continue; if (k.id !== guessed && old.side && k.side && (old.side === sides.was) !== (k.side === sides.now)) continue; const l = [-0.6, -0.3, 0, 0.3, 0.6].flatMap((u) => { const a = spot(old, at + u), b = spot(k, at + u); return a && b && Math.abs(a.t - at - u) < 0.2 && Math.abs(b.t - at - u) < 0.2 ? [Math.hypot(a.x - b.x, a.y - b.y)] : []; }), d = l.length ? l.reduce((a, b) => a + b, 0) / l.length : Infinity; if (d < near) { near = d; best = k.id; } }
     p[key] = best;
   }
 }

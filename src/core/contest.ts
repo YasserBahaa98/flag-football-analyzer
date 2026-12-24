@@ -21,12 +21,14 @@ export function claims(i: PlayInfo, /** The play as it is kept. `i` may have its
   if (!(near[0]?.d < CLOSE) && !(p.auto!.saw!.dead && i.ending !== 'goal') && p.result !== 'interception') return [];
   // The one the pass was meant for belongs in the list, also when somebody else stood nearer.
   const meant = p.result === 'interception' ? i.players.find((q) => q.id === p.targetId && q !== me) : undefined, others = [...(meant ? [meant] : []), ...near.map((k) => k.q).filter((q) => q !== meant)].slice(0, 3);
-  return [claim(me.id, me.side), ...others.map((q) => claim(q.id, q.side))];
+  // The app put them in the defence only because of how the play went on, so they may be the receiver after all.
+  const other: Claim[] = p.result === 'interception' && p.auto!.saw!.turned && me.id === p.auto!.saw!.takerId ? [{ id: me.id, offence: true }] : [];
+  return [claim(me.id, me.side), ...other, ...others.map((q) => claim(q.id, q.side))];
 }
 
 /** Puts down who caught it, as a person says. Nobody means it fell to the ground. */
 export function cameDown(p: Play, who: Claim | null, i: PlayInfo) {
   const had = p.result === 'interception' ? interceptor(i, p.moments.catch!) : p.targetId; p.auto!.agreed = true; if (!who) { p.result = 'incomplete'; p.takerId = undefined; return; }
-  if (who.id === had) { if (p.result === 'interception') { p.takerId = who.id; p.auto!.saw!.takerId ??= who.id; } return; }
-  p.result = who.offence ? 'complete' : 'interception'; if (who.offence) { p.targetId = who.id; p.takerId = undefined; } else p.takerId = who.id;
+  if (who.id === had && !(p.result === 'interception' && who.offence)) { if (p.result === 'interception') { p.takerId = who.id; p.auto!.saw!.takerId ??= who.id; } return; }
+  p.result = who.offence ? 'complete' : 'interception'; if (who.offence) { const k = p.tracks.find((k) => (k.playerId ?? k.id) === who.id); if (k) k.side = p.offense; p.targetId = who.id; p.takerId = undefined; } else p.takerId = who.id;
 }

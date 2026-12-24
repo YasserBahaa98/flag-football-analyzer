@@ -6,6 +6,8 @@ import { viewMap } from './view';
 type Lines = number[][];
 /** How far people are past the edges, on average, if the field runs from `from` to `from + size`. One person far out counts for 3 yards at most: that is a spectator, not a reason to move the play. */
 const over = (l: Lines, from: number, size: number) => l.reduce((a, p) => a + Math.min(3, p.reduce((s, v) => s + Math.max(0, from - 0.3 - v, v - from - size - 0.3), 0) / p.length), 0) / Math.max(1, l.length);
+/** This many yards outside, on average over everybody, is no longer a few people who stepped out. */
+const ASTRAY = 0.7;
 /** The least movement (in steps) that brings people inside. Someone who really stepped out stays out if moving everyone would not help. */
 export function shift(l: Lines, size: number, step = 0.25, reach = 40): number {
   let best = 0, c = over(l, 0, size); for (let i = 1; i * step <= reach; i++) for (const d of [i * step, -i * step]) { const k = over(l, -d, size) + Math.abs(d) * 0.01; if (k < c - 1e-9) { c = k; best = d; } } return best;
@@ -57,7 +59,9 @@ export function placePlays(all: Play[], field: Field): Play[] {
     const read = near.filter((p) => p.view!.known?.[k] === 'paint'), odd = (p: Play) => { const i = read.indexOf(p), a = read[i - 1], b = read[i + 1], far = (q: Play) => Math.abs(foot(q.view!)[k] - m); return sure.length > 4 && spot === m && far(p) > 1.5 && !!a && !!b && far(a) < 1.5 && far(b) < 1.5; }, wrong = new Set(read.filter(odd));
     for (const p of plays) {
       const v = p.view!; if (v.known?.[k] === 'paint' && !wrong.has(p)) continue; const f = foot(v)[k], grid = k === 'x' && v.known?.grid;
-      if (spot !== undefined && near.includes(p)) { const d = grid ? 5 * Math.round((spot - f) / 5) : spot - f; stand(p, k, f + d, Math.abs(f + d - spot) < 1.3 && v.method === 'lines' ? how : 'plays'); continue; }
+      if (spot !== undefined && near.includes(p)) { const d = grid ? 5 * Math.round((spot - f) / 5) : spot - f; const l = seen(p, k).map((q) => q.map((s) => s + f + d)), off = v.method === 'people' ? shift(l, size, grid ? 5 : 0.25) : 0;
+        // Without lines the camera's direction was worked out from the people alone. When that puts them well off the pitch, it is the direction that is wrong, not the people.
+        if (off && over(l, 0, size) - over(l, -off, size) > ASTRAY) stand(p, k, f + d + off); else stand(p, k, f + d, Math.abs(f + d - spot) < 1.3 && v.method === 'lines' ? how : 'plays'); continue; }
       // On its own: no further than needed.
       stand(p, k, f + shift(seen(p, k).map((l) => l.map((q) => q + f)), size, grid ? 5 : 0.25));
     }

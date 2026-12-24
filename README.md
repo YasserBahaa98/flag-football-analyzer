@@ -90,23 +90,23 @@ The rules were adjusted on this same game, so expect worse on yours. Low, shaky 
 
 The last number went from 69 to 75 % after a mistake that this same test brought to light was put right, so 69 % is the fair one. Throws were found in 4 of 5 plays. On six harder plays that *were* used for tuning, the right figure went from 78 to 89 % of the moments and the ball from 31 to 90 %. All of this is one game with painted lines and a good camera spot, and five plays are few. Expect less on other videos.
 
-**What happened in the play.** The throw, the catch and the result were marked by eye in 46 plays of that same game, and in 32 plays of a second one with another camera and other teams. "Everything right" means the passer, the moment of the throw (within 0.3 s), the moment of the catch (within 0.35 s), the receiver or interceptor, and the result. A play the app does not find counts as wrong:
+**What happened in the play.** The throw, the catch and the result were marked by eye in 46 plays of that same game, and in 32 plays of a second one with another camera and other teams. "Everything right" means the passer, the moment of the throw (within 0.3 s), the moment of the catch (within 0.35 s), the receiver or interceptor, and the result. A play the app does not find counts as wrong. The score board is not used in this table, because most teams film without one:
 
-| What the app reads by itself | Second game, 15 plays not looked at before | Second game, 17 plays used for tuning | First game, 46 plays used for tuning |
-|---|---|---|---|
-| Passer | 12 of 15 | 17 of 17 | 43 of 46 |
-| Throw | 11 of 15 | 16 of 17 | 44 of 46 |
-| Catch | 11 of 15 | 16 of 17 | 43 of 46 |
-| Receiver or interceptor | 10 of 15 | 15 of 17 | 44 of 46 |
-| Complete, incomplete or intercepted | 8 of 15 | 13 of 17 | 40 of 46 |
-| **Everything right** | **7 of 15** | 13 of 17 | 38 of 46 |
-| Everything right, with the version before | 5 of 15 | 9 of 17 | 32 of 46 |
-| Result, with the score board read too | 9 of 15 | 15 of 17 | 43 of 46 |
-| **Everything right, with the score board read too** | 8 of 15 | 14 of 17 | 40 of 46 |
+| What the app reads by itself | First game, 46 plays | Second game, 32 plays |
+|---|---|---|
+| Passer | 43 | 29 |
+| Throw | 44 | 27 |
+| Catch | 43 | 27 |
+| Receiver or interceptor | 44 | 25 |
+| Complete, incomplete or intercepted | 40 | 24 |
+| **Everything right** | **38 (83 %)** | **23 (72 %)** |
+| Everything right, with the version before | 38 | 20 |
 
-**The score board.** When the video shows the score, the app reads it (on the processor, about a minute per game) together with the clock and the down. Points stay on the board, so a "catch in the end zone" after which the score never changes was a drop. A good fourth down after which the other team has the ball at once was one too. The rows with the score board were tuned on both games: the rules were made while looking at all of these plays. They put six plays right and none wrong. On your own recordings without a score in the picture nothing changes. For games saved earlier, press **Read the score board** in the film room.
+**The app was tuned on all of these plays, so they flatter it.** When 15 plays of the second game had not been looked at yet, 7 of them were fully right. On a new video, expect about half, and check who caught the ball.
 
-**The first column is the fair one: on a new video, expect about half of the plays to be fully right**, and check who caught the ball. (Fifteen plays are few. The rule that finds plays at the start of a shot had been checked on this part of the video, but nothing else.) The second game is a highlights video, with far more interceptions and tipped balls than usual.
+**A camera that zooms in hard on the passer does not work yet.** In a third film, one camera zooms in on the passer and then races after the ball. 14 passes were marked there: most plays were found, but not one was fully right. The receivers are out of the picture until the ball arrives. Film from high up and keep all the players in the picture.
+
+**The score board.** When the video shows the score, the app reads it (on the processor, about a minute per game) together with the clock and the down. Points stay on the board, so a "catch in the end zone" after which the score never changes was a drop. A good fourth down after which the other team has the ball at once was one too. It is only a bonus. In the version before this one it lifted the first game from 38 to 40 plays fully right and the second from 20 to 22, and put none wrong; it was not measured again since. These rules were made while looking at all of these plays. On your own recordings without a score in the picture nothing changes. For games saved earlier, press **Read the score board** in the film room.
 
 What goes wrong most is the end of the pass: two players jump for the same ball and the app gives it to the wrong one, or a dropped pass is shown as caught. When two players were close to the ball, when everybody stops right after a catch, and after every interception, the replay asks **Who came down with it?** One click on the receiver, the defender or nobody puts it right. An incomplete pass counts as right at the moment it was touched or came down. The moment of a flag pull was right in about half of the plays when last measured, and who pulled it less often.
 

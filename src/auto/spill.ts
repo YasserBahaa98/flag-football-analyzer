@@ -10,6 +10,8 @@ const OFF = 5;
 const AWAY = 1.5;
 /** With this much behind it the ball was dropped. When everybody stopped right after the catch as well, much less is enough. */
 export const SPILT = 8, SPILT_DEAD = 2;
+/** Less is enough as well when it flies off this soon after the catch, in seconds. Later it may be a receiver who throws the ball away because the play is over. */
+const AT_ONCE = 0.4, SPILT_SOON = 3.2;
 
 /**
  * How much speaks for the ball flying off, by itself, from beside the player with this `line` who seemed to catch it at `caught`.
@@ -22,7 +24,7 @@ export function spill(looks: Look[], line: Sample[], caught: number, height: num
     t: l.t, rows: l.pose.f * 720,
     d: l.spots.filter((q) => q.s > 0.3).map((q) => ({ ...aim(q, l.pose, aspect), s: q.s, w: l.boxes.some((b) => Math.abs(q.x - b.x) < b.half * 1.1 && q.y > b.top - (b.low - b.top) * 0.06 && q.y < b.low + (b.low - b.top) * 0.04) ? 0.25 : 1 })),
   }));
-  let best = 0;
+  let best = 0, start = 0;
   for (let i = 0; i < L.length && L[i].t < caught + 1.1; i++) {
     const h = near(L[i].t), far = Math.hypot(h.x, h.y), way = Math.atan2(h.x, h.y); if (far < 3) continue;
     for (const p of L[i].d) {
@@ -39,10 +41,10 @@ export function spill(looks: Look[], line: Sample[], caught: number, height: num
             const step = k ? Math.min(0.08, L[k].t - L[k - 1].t) : 0.04;
             if (hit) { w += (hit.s * hit.w * (1 - (off / OFF) ** 2 * 0.5) * step) / 0.04; gone = 0; const g = near(L[k].t); last = Math.abs(Math.sin(hit.a - Math.atan2(g.x, g.y))) * far; left = Math.max(left, last); } else { gone += step; w -= (0.15 * step) / 0.04; }
           }
-          if (w > best && left >= AWAY && left - last < 0.5) best = w;
+          if (w > best && left >= AWAY && left - last < 0.5) { best = w; start = L[i].t - caught; }
         }
       }
     }
   }
-  return best;
+  return best > SPILT_SOON && best <= SPILT && start <= AT_ONCE ? SPILT + 0.01 : best;
 }

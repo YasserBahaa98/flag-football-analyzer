@@ -34,6 +34,11 @@ describe('a ball that is dropped', () => {
   it('is not one that is carried on, though the catcher is found in half of the pictures only', () => {
     for (const run of [3, 6]) for (const seed of [1, 2, 3, 4]) { const r = rng(seed), who = line([3, -run, 40], [8, 4 * run, 40]), l = film((t) => (t > 4 ? { g: { x: run * (t - 4) + 0.3, y: 40 }, z: 1.1 + 0.08 * Math.sin(t * 16) } : null), seed).map((q) => { const top = toPicture({ x: run * (q.t - 4), y: 40 }, 2, q.pose, w.height, ASPECT), low = toPicture({ x: run * (q.t - 4), y: 40 }, 0, q.pose, w.height, ASPECT); return { ...q, boxes: top && low && r() < 0.5 ? [{ x: top.x, top: top.y, low: low.y, half: ((low.y - top.y) * 0.4) / ASPECT / 2 }] : [] }; }); expect(spill(l, who, 4, w.height, ASPECT)).toBeLessThan(SPILT_DEAD); }
   });
+  it('counts sooner right after the catch than later, when it may have been thrown away', () => {
+    // Seen for a short while only, and not very clearly.
+    const brief = (from: number, seed: number) => spill(film((t) => { const s = t - from, z = 1.5 + 1.5 * s - (G / 2) * s * s; return s > 0 && s < 0.28 ? { g: { x: 5 + 7 * s, y: 25 }, z } : null; }, seed), catcher, 4, w.height, ASPECT), seeds = [1, 2, 3, 4, 5, 6];
+    const soon = seeds.map((s) => brief(4.1, s)), late = seeds.map((s) => brief(4.9, s)); expect(soon.filter((v) => v > SPILT).length).toBeGreaterThan(late.filter((v) => v > SPILT).length); expect(late.filter((v) => v > SPILT)).toHaveLength(0);
+  });
   it('is not the end of the pass itself, when the catch is put a little too early', () => { for (const early of [0.1, 0.2, 0.3]) expect(spill(film((t) => { const s = t - 3.3; return s > 0 && s < 0.7 ? { g: { x: 5 - 10 * (0.7 - s), y: 25 }, z: 1.6 + (G / 2) * s * (0.7 - s) } : null; }, 7), line([3, 5, 25], [8, 5, 25]), 4 - early, w.height, ASPECT)).toBeLessThan(SPILT_DEAD); });
   it('is not claimed for somebody else’s ball', () => { expect(spill(film((t) => { const s = t - 4.1, z = 1.4 + 3 * s - (G / 2) * s * s; return s > 0 && z > 0 ? { g: { x: 12 + 3 * s, y: 25 }, z } : null; }, 6), catcher, 4, w.height, ASPECT)).toBeLessThan(SPILT_DEAD); });
 });

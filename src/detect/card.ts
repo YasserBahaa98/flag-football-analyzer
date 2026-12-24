@@ -5,31 +5,37 @@ import { SIZE } from './boxes';
 
 export type Answer = { boxes: Float32Array; logits: Float32Array };
 export type Card = { look: (input: Float32Array) => Promise<Answer>; close: () => Promise<unknown> };
-type Buf = { mapAsync(mode: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void } & Record<symbol, number[]>;
-type Device = {
+export type Buf = { mapAsync(mode: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void; destroy(): void } & Record<symbol, number[]>;
+export type Device = {
   createBuffer(o: { size: number; usage: number }): Buf; createCommandEncoder(): { copyBufferToBuffer(a: Buf, from: number, b: Buf, to: number, n: number): void; finish(): unknown };
   queue: { writeBuffer(b: Buf, at: number, d: Float32Array): void; submit(l: unknown[]): void };
 };
 const STORE = 128 | 8 | 4, READ = 1 | 8; // storage + copy to + copy from; read back + copy to
 export const QUERIES = 300, CLASSES = 91;
 
-export async function openCard(ort: typeof Ort, file: Uint8Array, n: number): Promise<Card> {
-  // The option only counts when the engine is written as an object.
-  const s = await ort.InferenceSession.create(file, { executionProviders: [{ name: 'webgpu' }], enableGraphCapture: true, freeDimensionOverrides: { batch_size: n, height: SIZE, width: SIZE } });
-  const dev = (await ort.env.webgpu.device) as unknown as Device, sizes = [n * QUERIES * 4 * 4, n * QUERIES * CLASSES * 4], input = dev.createBuffer({ size: n * 3 * SIZE * SIZE * 4, usage: STORE }), outs = sizes.map((size) => dev.createBuffer({ size, usage: STORE }));
-  const tensor = (b: Buf, dims: number[]) => ort.Tensor.fromGpuBuffer(b as never, { dataType: 'float32', dims }), feeds = { pixel_values: tensor(input, [n, 3, SIZE, SIZE]) }, fetches = { pred_boxes: tensor(outs[0], [n, QUERIES, 4]), logits: tensor(outs[1], [n, QUERIES, CLASSES]) };
-  const spare: Buf[] = []; let gate: Promise<unknown> = Promise.resolve(), first = true;
-  const run = async () => {
+/** Runs a session made with `enableGraphCapture`: the first time it is recorded, afterwards it is replayed. */
+export function recorded(s: Ort.InferenceSession, feeds: Record<string, Ort.Tensor>, fetches: Record<string, Ort.Tensor>, bufs: Buf[]): () => Promise<void> {
+  let first = true;
+  return async () => {
     const p = s.run(feeds, fetches);
     if (first) {
       // The library lets go of these buffers after each run although the recording still uses them, so one more user is counted.
       // If that is not possible, this way of running is not used at all.
       first = false; let over = false, held = 0; p.then(() => { over = true; }, () => { over = true; });
-      for (const b of [input, ...outs]) { let k: symbol | undefined; while (!over && !(k = Object.getOwnPropertySymbols(b).find((x) => x.description === 'gpuBufferMetadata'))) await null; if (k) { b[k][1]++; held++; } }
-      if (held < 3) { await p; throw new Error('recording is not possible'); }
+      for (const b of bufs) { let k: symbol | undefined; while (!over && !(k = Object.getOwnPropertySymbols(b).find((x) => x.description === 'gpuBufferMetadata'))) await null; if (k) { b[k][1]++; held++; } }
+      if (held < bufs.length) { await p; throw new Error('recording is not possible'); }
     }
     await p;
   };
+}
+
+export async function openCard(ort: typeof Ort, file: Uint8Array, n: number): Promise<Card> {
+  // The option only counts when the engine is written as an object.
+  const s = await ort.InferenceSession.create(file, { executionProviders: [{ name: 'webgpu' }], enableGraphCapture: true, freeDimensionOverrides: { batch_size: n, height: SIZE, width: SIZE } });
+  const dev = (await ort.env.webgpu.device) as unknown as Device, sizes = [n * QUERIES * 4 * 4, n * QUERIES * CLASSES * 4], input = dev.createBuffer({ size: n * 3 * SIZE * SIZE * 4, usage: STORE }), outs = sizes.map((size) => dev.createBuffer({ size, usage: STORE }));
+  const tensor = (b: Buf, dims: number[]) => ort.Tensor.fromGpuBuffer(b as never, { dataType: 'float32', dims }), feeds = { pixel_values: tensor(input, [n, 3, SIZE, SIZE]) }, fetches = { pred_boxes: tensor(outs[0], [n, QUERIES, 4]), logits: tensor(outs[1], [n, QUERIES, CLASSES]) };
+  const spare: Buf[] = []; let gate: Promise<unknown> = Promise.resolve(); const run = recorded(s, feeds, fetches, [input, ...outs]);
+
   return {
     close: () => s.release(),
     /** The next pictures can be sent before the answers for the last ones are back. */
